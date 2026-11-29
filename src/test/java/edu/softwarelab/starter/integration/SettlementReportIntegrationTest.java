@@ -1,5 +1,6 @@
 package edu.softwarelab.starter.integration;
 
+import edu.softwarelab.starter.PostgresIntegrationTest;
 import edu.softwarelab.starter.dto.SettlementDailyReportEvent;
 import edu.softwarelab.starter.entity.SettlementStatus;
 import edu.softwarelab.starter.entity.SettlementTransfer;
@@ -9,7 +10,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
@@ -19,9 +19,8 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest
 @Transactional
-class SettlementReportIntegrationTest {
+class SettlementReportIntegrationTest extends PostgresIntegrationTest {
 
     private static final ZoneId TEHRAN_ZONE = ZoneId.of("Asia/Tehran");
 
