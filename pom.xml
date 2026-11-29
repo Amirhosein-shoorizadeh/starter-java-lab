@@ -140,17 +140,6 @@
         </configuration>
       </plugin>
 
-      <!-- Surefire Plugin -->
-      <plugin>
-        <groupId>org.apache.maven.plugins</groupId>
-        <artifactId>maven-surefire-plugin</artifactId>
-        <configuration>
-          <excludes>
-            <exclude>**/contract/*Test.java</exclude>
-          </excludes>
-        </configuration>
-      </plugin>
-
       <!-- JaCoCo Plugin -->
       <plugin>
         <groupId>org.jacoco</groupId>
