@@ -29,8 +29,8 @@ export const SettlementDashboard: React.FC = () => {
       }
       const data: ReportData = await res.json();
       setReport(data);
-    } catch (err: any) {
-      setError(err.message || 'Error occurred');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Error occurred');
       setReport(null);
     } finally {
       setLoading(false);
