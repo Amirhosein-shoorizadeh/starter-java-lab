@@ -17,16 +17,27 @@ import org.testcontainers.containers.PostgreSQLContainer;
 })
 public abstract class PostgresIntegrationTest {
 
-    protected static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16");
+    private static final boolean USE_CI_DATABASE = "true".equalsIgnoreCase(System.getenv("CI"));
+    protected static final PostgreSQLContainer<?> POSTGRES = USE_CI_DATABASE
+            ? null
+            : new PostgreSQLContainer<>("postgres:16");
 
     static {
-        POSTGRES.start();
+        if (POSTGRES != null) {
+            POSTGRES.start();
+        }
     }
 
     @DynamicPropertySource
     static void datasourceProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
-        registry.add("spring.datasource.username", POSTGRES::getUsername);
-        registry.add("spring.datasource.password", POSTGRES::getPassword);
+        if (POSTGRES == null) {
+            registry.add("spring.datasource.url", () -> System.getenv("DB_URL"));
+            registry.add("spring.datasource.username", () -> System.getenv("DB_USERNAME"));
+            registry.add("spring.datasource.password", () -> System.getenv("DB_PASSWORD"));
+        } else {
+            registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+            registry.add("spring.datasource.username", POSTGRES::getUsername);
+            registry.add("spring.datasource.password", POSTGRES::getPassword);
+        }
     }
 }
