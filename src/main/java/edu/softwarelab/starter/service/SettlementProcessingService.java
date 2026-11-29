@@ -18,7 +18,8 @@ import java.util.UUID;
 
 /**
  * هماهنگ‌کننده‌ی پردازش یک تراکنش: claim → موتور (بیرون از تراکنش DB) → ثبت نتیجه.
- * عمداً @Transactional نیست. این سرویس هیچ پیامی به Kafka/S3 نمی‌فرستد.
+ * عمداً @Transactional نیست تا هنگام تصمیم‌گیری موتور connection دیتابیس نگه داشته نشود.
+ * این سرویس هیچ پیامی به Kafka/S3 نمی‌فرستد.
  */
 @Service
 public class SettlementProcessingService {

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { api } from './api/client';
 import type { components } from './api/schema';
 
@@ -28,7 +28,7 @@ export default function App() {
   const [loadingReport, setLoadingReport] = useState<boolean>(false);
   const [reportError, setReportError] = useState<string | null>(null);
 
-  const checkStatus = async () => {
+  const checkStatus = useCallback(async () => {
     setLoadingHealth(true);
     setErrorDetails(null);
 
@@ -67,9 +67,9 @@ export default function App() {
     } finally {
       setLoadingHealth(false);
     }
-  };
+  }, []);
 
-  const fetchSettlementReport = async () => {
+  const fetchSettlementReport = useCallback(async () => {
     setLoadingReport(true);
     setReportError(null);
 
@@ -88,18 +88,22 @@ export default function App() {
       } else if (data) {
         setReportData(data);
       }
-    } catch (err: any) {
-      setReportError(err?.message || 'خطای غیرمنتظره در ارتباط با سرور.');
+    } catch (err: unknown) {
+      setReportError(err instanceof Error ? err.message : 'خطای غیرمنتظره در ارتباط با سرور.');
       setReportData(null);
     } finally {
       setLoadingReport(false);
     }
-  };
+  }, [reportDate]);
 
   useEffect(() => {
-    checkStatus();
-    fetchSettlementReport();
-  }, []);
+    const timeoutId = window.setTimeout(() => {
+      void checkStatus();
+      void fetchSettlementReport();
+    }, 0);
+
+    return () => window.clearTimeout(timeoutId);
+  }, [checkStatus, fetchSettlementReport]);
 
   return (
     <div style={containerStyle}>
