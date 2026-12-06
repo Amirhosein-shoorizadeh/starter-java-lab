@@ -15,6 +15,9 @@ public class SettlementTransfer {
     @Column(name = "idempotency_key", nullable = false, unique = true)
     private String idempotencyKey;
 
+    @Column(name = "request_hash", length = 64)
+    private String requestHash;
+
     @Column(name = "correlation_id", nullable = false, length = 100)
     private String correlationId;
 
@@ -69,6 +72,8 @@ public class SettlementTransfer {
     public void setId(UUID id) { this.id = id; }
     public String getIdempotencyKey() { return idempotencyKey; }
     public void setIdempotencyKey(String idempotencyKey) { this.idempotencyKey = idempotencyKey; }
+    public String getRequestHash() { return requestHash; }
+    public void setRequestHash(String requestHash) { this.requestHash = requestHash; }
     public String getCorrelationId() { return correlationId; }
     public void setCorrelationId(String correlationId) { this.correlationId = correlationId; }
     public String getSourceIban() { return sourceIban; }
