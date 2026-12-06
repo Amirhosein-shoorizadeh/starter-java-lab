@@ -45,4 +45,42 @@ class ExecuteExternalTransferTest {
         assertNotNull(deserializedDto.getData());
         assertEquals(2500000L, deserializedDto.getData().getAmount());
     }
+
+    @Test
+    void testSettlementTypeDeserializesFromDataOrEnvelope() throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        mapper.registerModule(new JavaTimeModule());
+
+        String nestedTypeJson = """
+                {
+                  "message_id": "94136c46-c6f0-4538-9f19-9d57b0b5feed",
+                  "transaction_id": "2c4b5314-a624-4a95-a103-b12362e74073",
+                  "correlation_id": "28759054-eb04-42c9-84ba-1d9d78872837",
+                  "data": {
+                    "dest_iban": "IR430120000000000000000001",
+                    "amount": 2500000,
+                    "currency": "IRR",
+                    "settlement_type": "ACH"
+                  }
+                }
+                """;
+        ExecuteExternalTransfer nested = mapper.readValue(nestedTypeJson, ExecuteExternalTransfer.class);
+        assertEquals("ACH", nested.resolveSettlementType());
+
+        String envelopeTypeJson = """
+                {
+                  "message_id": "94136c46-c6f0-4538-9f19-9d57b0b5feed",
+                  "transaction_id": "2c4b5314-a624-4a95-a103-b12362e74073",
+                  "correlation_id": "28759054-eb04-42c9-84ba-1d9d78872837",
+                  "settlement_type": "RTGS",
+                  "data": {
+                    "dest_iban": "IR430120000000000000000001",
+                    "amount": 2500000,
+                    "currency": "IRR"
+                  }
+                }
+                """;
+        ExecuteExternalTransfer envelope = mapper.readValue(envelopeTypeJson, ExecuteExternalTransfer.class);
+        assertEquals("RTGS", envelope.resolveSettlementType());
+    }
 }
