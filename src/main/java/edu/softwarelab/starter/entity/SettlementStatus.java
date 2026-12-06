@@ -24,4 +24,8 @@ public final class SettlementStatus {
     public static boolean isFinalized(String status) {
         return status != null && FINALIZED_STATUSES.contains(status);
     }
+
+    public static boolean isReadyForProcessing(String status) {
+        return PENDING.equals(status) || ACCEPTED.equals(status);
+    }
 }
