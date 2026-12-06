@@ -53,7 +53,7 @@ public class SettlementProcessingService {
             log.warn("Transfer {} not found; nothing to process", transferId);
             return ProcessingOutcome.SKIPPED;
         }
-        if (!SettlementStatus.ACCEPTED.equals(transfer.getStatus())) {
+        if (!SettlementStatus.isReadyForProcessing(transfer.getStatus())) {
             log.info("Transfer {} is {}; not reprocessing", transferId, transfer.getStatus());
             return ProcessingOutcome.SKIPPED;
         }

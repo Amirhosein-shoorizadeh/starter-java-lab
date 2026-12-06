@@ -45,11 +45,11 @@ public interface SettlementTransferRepository extends JpaRepository<SettlementTr
 
     // ---------- موتور تسویه: آپدیت‌های شرطی و اتمی ----------
 
-    /** فقط یک پردازنده می‌تواند ACCEPTED را به PROCESSING ببرد. نتیجه 1 یعنی برنده شدیم. */
+    /** فقط یک پردازنده می‌تواند PENDING یا ACCEPTED را به PROCESSING ببرد. نتیجه 1 یعنی برنده شدیم. */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE SettlementTransfer t SET t.status = 'PROCESSING', " +
            "t.processingStartedAt = :now, t.attemptCount = t.attemptCount + 1 " +
-           "WHERE t.id = :id AND t.status = 'ACCEPTED'")
+           "WHERE t.id = :id AND t.status IN ('PENDING', 'ACCEPTED')")
     int claim(@Param("id") UUID id, @Param("now") OffsetDateTime now);
 
     /** نتیجه‌ی نهایی فقط از PROCESSING نوشته می‌شود؛ پس هر تراکنش حداکثر یک نتیجه‌ی نهایی دارد. */
@@ -76,6 +76,11 @@ public interface SettlementTransferRepository extends JpaRepository<SettlementTr
     int releaseStuck(@Param("cutoff") OffsetDateTime cutoff);
 
     @Query("SELECT t.id FROM SettlementTransfer t " +
-           "WHERE t.status = 'ACCEPTED' AND t.settlementType = :type ORDER BY t.createdAt ASC")
+           "WHERE t.status IN ('PENDING', 'ACCEPTED') AND t.settlementType = :type ORDER BY t.createdAt ASC")
     List<UUID> findAcceptedIdsByType(@Param("type") String type, Pageable pageable);
+
+    @Query("SELECT t FROM SettlementTransfer t " +
+           "WHERE t.status IN ('PENDING', 'ACCEPTED') AND t.settlementType IN ('ACH', 'PAYA') " +
+           "ORDER BY t.createdAt ASC")
+    List<SettlementTransfer> findPendingBatchTransfers(Pageable pageable);
 }
