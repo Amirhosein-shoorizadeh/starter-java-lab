@@ -31,8 +31,9 @@ public class TransferRegistrationTxService {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public SettlementTransfer registerNew(SettlementTransfer transfer) {
         SettlementTransfer saved = repository.saveAndFlush(transfer);
-        publisher.publishEvent(new TransferAcceptedEvent(saved.getId(), saved.getSettlementType()));
-        return saved;
+        SettlementTransfer persisted = saved != null ? saved : transfer;
+        publisher.publishEvent(new TransferAcceptedEvent(persisted.getId(), persisted.getSettlementType()));
+        return persisted;
     }
 
     @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)

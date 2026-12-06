@@ -59,6 +59,7 @@ public class TransferIngestionService {
 
         UUID transactionId = command.getTransactionId();
         String idempotencyKey = resolveIdempotencyKey(command);
+        String correlationId = resolveCorrelationId(command, transactionId);
         String destIban = command.getData().getDestIban();
         Long amount = command.getData().getAmount();
         String currency = command.getData().getCurrency() != null ? command.getData().getCurrency() : "IRR";
@@ -68,13 +69,13 @@ public class TransferIngestionService {
 
         Optional<TransferIngestionResult> existing = findAndValidateExisting(
                 transactionId, idempotencyKey, destIban, amount, currency,
-                settlementType, requestHash, command.getCorrelationId());
+                settlementType, requestHash, correlationId);
         if (existing.isPresent()) {
             return existing.get();
         }
 
         SettlementTransfer transfer = buildTransfer(
-                command, transactionId, idempotencyKey, requestHash,
+                transactionId, idempotencyKey, correlationId, requestHash,
                 destIban, amount, currency, settlementType);
 
         try {
@@ -85,7 +86,7 @@ public class TransferIngestionService {
                     transactionId, idempotencyKey);
             return findAndValidateExisting(
                     transactionId, idempotencyKey, destIban, amount, currency,
-                    settlementType, requestHash, command.getCorrelationId())
+                    settlementType, requestHash, correlationId)
                     .orElseThrow(() -> ex);
         }
     }
@@ -161,10 +162,17 @@ public class TransferIngestionService {
         return command.getTransactionId().toString();
     }
 
+    private static String resolveCorrelationId(ExecuteExternalTransfer command, UUID transactionId) {
+        if (command.getCorrelationId() != null && !command.getCorrelationId().isBlank()) {
+            return command.getCorrelationId();
+        }
+        return transactionId.toString();
+    }
+
     private static SettlementTransfer buildTransfer(
-            ExecuteExternalTransfer command,
             UUID transactionId,
             String idempotencyKey,
+            String correlationId,
             String requestHash,
             String destIban,
             Long amount,
@@ -174,9 +182,7 @@ public class TransferIngestionService {
         transfer.setId(transactionId);
         transfer.setIdempotencyKey(idempotencyKey);
         transfer.setRequestHash(requestHash);
-        transfer.setCorrelationId(command.getCorrelationId() != null
-                ? command.getCorrelationId()
-                : transactionId.toString());
+        transfer.setCorrelationId(correlationId);
         transfer.setSourceIban(null);
         transfer.setDestinationIban(destIban);
         transfer.setAmount(amount);
