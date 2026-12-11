@@ -26,6 +26,16 @@ services:
       kafka:
         condition: service_started
 
+  frontend:
+    build: ./frontend
+    container_name: s5-frontend
+    ports:
+      - "3000:80"
+    restart: unless-stopped
+    depends_on:
+      service:
+        condition: service_started
+
   # Kafka (KRaft). از داخل Docker: kafka:19092 ، از سیستم شما: localhost:9092
   kafka:
     image: apache/kafka:3.8.0

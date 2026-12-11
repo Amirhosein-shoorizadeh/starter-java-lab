@@ -16,6 +16,6 @@ public class SettlementEngineConfig {
 
     @Bean
     public RandomGenerator settlementRandom() {
-        return RandomGenerator.getDefault();
+        return new java.util.Random();
     }
 }
