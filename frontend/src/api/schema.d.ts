@@ -21,6 +21,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/ready": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Readiness probe (Database & Kafka) */
+        get: operations["getReady"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/orders": {
         parameters: {
             query?: never;
@@ -30,7 +47,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create an order */
+        /** Create an order (starter contract) */
         post: operations["createOrder"];
         delete?: never;
         options?: never;
@@ -45,7 +62,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Fetch one order */
+        /** Fetch one order (starter contract) */
         get: operations["getOrder"];
         put?: never;
         post?: never;
@@ -55,7 +72,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/settlement-reports": {
+    "/api/v1/clearing-instructions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List recent clearing instructions */
+        get: operations["listClearingInstructions"];
+        put?: never;
+        /** Submit an external clearing instruction (Idempotent per GEN-07) */
+        post: operations["createClearingInstruction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/clearing-instructions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fetch one clearing instruction by ID */
+        get: operations["getClearingInstruction"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/clearing-instructions/by-key/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fetch a clearing instruction by its Idempotency-Key */
+        get: operations["getClearingInstructionByKey"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/clearing-instructions/{id}/ledger-entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post settlement and fee entry to S2 Ledger (Should) */
+        post: operations["syncClearingLedgerEntry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/simulator/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read active S5 simulator configuration (STL-FR-08 / STL-FR-09) */
+        get: operations["getSimulatorConfig"];
+        /** Update S5 simulator configuration for delay, duplicate webhooks, and out-of-order delivery */
+        put: operations["updateSimulatorConfig"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settlement-reports": {
         parameters: {
             query?: never;
             header?: never;
@@ -81,7 +185,7 @@ export interface components {
     schemas: {
         Health: {
             /** @enum {string} */
-            status: "ok";
+            status: "UP" | "ok";
         };
         CreateOrderRequest: {
             item: string;
@@ -99,6 +203,101 @@ export interface components {
             error: "validation_failed" | "not_found";
             field?: string;
             message?: string;
+        };
+        ProblemDetails: {
+            /** Format: uri */
+            type: string;
+            title: string;
+            status: number;
+            /** @enum {string} */
+            code: "VALIDATION_ERROR" | "NOT_FOUND" | "CONFLICT" | "IDEMPOTENCY_KEY_REUSED" | "TRANSACTION_ID_CONFLICT" | "SERVICE_UNAVAILABLE" | "UPSTREAM_TIMEOUT";
+            detail: string;
+            correlation_id: string;
+            field?: string;
+        };
+        ClearingInstructionRequest: {
+            /** Format: uuid */
+            transaction_id?: string;
+            source_iban?: string;
+            /** @description Canonical Iranian IBAN. IBANs ending with 0000 are rejected per STL-BR-01. */
+            destination_iban: string;
+            /** Format: int64 */
+            amount: number;
+            /** @default IRR */
+            currency: string;
+            /**
+             * @default RTGS
+             * @enum {string}
+             */
+            settlement_type: "RTGS" | "SATNA" | "PAYA" | "ACH";
+        };
+        ClearingInstructionResponse: {
+            /** Format: uuid */
+            instruction_id: string;
+            /** Format: uuid */
+            transaction_id: string;
+            external_reference: string;
+            idempotency_key: string;
+            correlation_id: string;
+            source_iban?: string | null;
+            destination_iban: string;
+            /** Format: int64 */
+            amount: number;
+            currency: string;
+            settlement_type: string;
+            /** @enum {string} */
+            status: "PENDING" | "ACCEPTED" | "PROCESSING" | "CLEARING" | "SETTLED" | "FAILED" | "SETTLED_CONFIRMED" | "RECEIVED" | "PENDING_REVIEW" | "FUNDS_RESERVED" | "COMPLETED" | "REJECTED" | "REVERSED";
+            failure_code?: string | null;
+            failure_reason?: string | null;
+            ledger_status?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            settled_at?: string | null;
+        };
+        SimulatorConfig: {
+            /**
+             * Format: int64
+             * @description Simulated settlement processing delay in milliseconds (STL-FR-08).
+             */
+            delay_ms?: number;
+            /** @description When true, sends the settlement webhook twice with identical X-LabBank-Event-Id (STL-FR-09). */
+            duplicate_webhooks?: boolean;
+            /** @description When true, also emits a stale out-of-order PROCESSING webhook event (STL-FR-09). */
+            out_of_order?: boolean;
+            transient_failure_rate?: number;
+            failure_rate?: number;
+        };
+        SettlementWebhookPayload: {
+            /** Format: uuid */
+            event_id: string;
+            /** @enum {string} */
+            event_type: "ClearingSettled" | "ClearingRejected" | "ClearingProcessing";
+            event_version: number;
+            /** Format: date-time */
+            occurred_at: string;
+            /** @enum {string} */
+            producer: "settlement";
+            correlation_id: string;
+            /** Format: uuid */
+            aggregate_id: string;
+            data: {
+                /** Format: uuid */
+                instruction_id: string;
+                /** Format: uuid */
+                transaction_id: string;
+                external_reference?: string;
+                destination_iban: string;
+                /** Format: int64 */
+                amount: number;
+                currency: string;
+                settlement_type: string;
+                status: string;
+                failure_code?: string | null;
+                failure_reason?: string | null;
+                /** Format: date-time */
+                settled_at?: string | null;
+            };
         };
         SettlementReportData: {
             /** Format: uuid */
@@ -156,13 +355,46 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The service is responding. */
+            /** @description The service process is alive. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Health"];
+                };
+            };
+        };
+    };
+    getReady: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Correlation-ID"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Dependencies are reachable. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description One or more required dependencies are unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
         };
@@ -227,6 +459,247 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listClearingInstructions: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recent clearing instructions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClearingInstructionResponse"][];
+                };
+            };
+        };
+    };
+    createClearingInstruction: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated idempotency UUID reused across retries of the same instruction. */
+                "Idempotency-Key": string;
+                "X-Correlation-ID"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClearingInstructionRequest"];
+            };
+        };
+        responses: {
+            /** @description Clearing instruction accepted for asynchronous settlement; identical repeats replay stored response. */
+            202: {
+                headers: {
+                    "Idempotency-Replayed"?: boolean;
+                    "X-Correlation-ID"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClearingInstructionResponse"];
+                };
+            };
+            /** @description Validation error (e.g., missing Idempotency-Key or invalid IBAN/amount). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Idempotency key reused with a different request body (IDEMPOTENCY_KEY_REUSED) or concurrent in-flight conflict. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Upstream timeout. */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getClearingInstruction: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Correlation-ID"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Instruction found. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClearingInstructionResponse"];
+                };
+            };
+            /** @description Instruction not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getClearingInstructionByKey: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Correlation-ID"?: string;
+            };
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Instruction found. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClearingInstructionResponse"];
+                };
+            };
+            /** @description Instruction not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    syncClearingLedgerEntry: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string;
+                "X-Correlation-ID"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ledger entry posted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClearingInstructionResponse"];
+                };
+            };
+            /** @description S2 Ledger service unavailable after bounded retries. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description S2 Ledger timed out; ledger_status recorded as UNKNOWN. */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getSimulatorConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current simulator configuration. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimulatorConfig"];
+                };
+            };
+        };
+    };
+    updateSimulatorConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SimulatorConfig"];
+            };
+        };
+        responses: {
+            /** @description Updated simulator configuration. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimulatorConfig"];
                 };
             };
         };

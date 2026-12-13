@@ -6,12 +6,19 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.ResponseEntity;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.web.client.RestTemplate;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@TestPropertySource(properties = {
+        "kafka.listeners.auto-startup=false",
+        "spring.task.scheduling.enabled=false",
+        "settlement.webhook.relay-enabled=false",
+        "settlement.recovery.enabled=false"
+})
 @WireMockTest(httpPort = 8089)
 public class S3WebhookStubTest {
 

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { api } from './api/client';
 import type { components } from './api/schema';
+import { ClearingInstructionForm } from './components/ClearingInstructionForm';
 
 type SettlementReportData = components['schemas']['SettlementReportData'];
 
@@ -74,7 +75,7 @@ export default function App() {
     setReportError(null);
 
     try {
-      const { data, error } = await api.GET('/settlement-reports', {
+      const { data, error } = await api.GET('/api/v1/settlement-reports', {
         params: {
           query: {
             date: reportDate,
@@ -144,7 +145,10 @@ export default function App() {
         </div>
       )}
 
-      {/* ۲. گزارش تسویه روزانه */}
+      {/* ۲. فرم ثبت دستور تسویه بیرونی با Idempotency-Key */}
+      <ClearingInstructionForm />
+
+      {/* ۳. گزارش تسویه روزانه */}
       <div style={{ ...cardStyle, marginTop: '24px' }}>
         <h3 style={sectionTitleStyle}>گزارش تسویه روزانه (Settlement Daily Report)</h3>
         
