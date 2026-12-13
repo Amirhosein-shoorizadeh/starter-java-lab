@@ -26,7 +26,7 @@ import org.springframework.boot.test.context.SpringBootTest;
  * and not on any of the MockMvc test-autoconfiguration packages.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-class OrderApiTest {
+class OrderApiTest extends PostgresIntegrationTest {
 
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final HttpClient CLIENT = HttpClient.newBuilder()

@@ -1,14 +1,14 @@
 {
   "openapi": "3.0.3",
   "info": {
-    "title": "Starter Service",
-    "version": "1.0.0",
-    "description": "The shared contract for the Software Engineering Lab starter service. Every team's service exposes these operations with identical status codes and response shapes, so a neighbouring team can write a contract test against it without reading its source code.\n"
+    "title": "LabBank S5 Settlement Gateway Service",
+    "version": "0.9.0",
+    "description": "OpenAPI contract for LabBank S5 (Settlement Gateway). Includes health/readiness probes, idempotent clearing instruction submission (GEN-07), simulator configuration (STL-FR-08/09), daily settlement reports, and outgoing S3 settlement webhook callback contract with X-LabBank-Event-Id.\n"
   },
   "servers": [
     {
-      "url": "http://127.0.0.1:8080",
-      "description": "Local development"
+      "url": "http://127.0.0.1:8085",
+      "description": "Local S5 development"
     }
   ],
   "paths": {
@@ -18,7 +18,7 @@
         "operationId": "getHealth",
         "responses": {
           "200": {
-            "description": "The service is responding.",
+            "description": "The service process is alive.",
             "content": {
               "application/json": {
                 "schema": {
@@ -30,9 +30,48 @@
         }
       }
     },
+    "/ready": {
+      "get": {
+        "summary": "Readiness probe (Database & Kafka)",
+        "operationId": "getReady",
+        "parameters": [
+          {
+            "name": "X-Correlation-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Dependencies are reachable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "One or more required dependencies are unavailable.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/orders": {
       "post": {
-        "summary": "Create an order",
+        "summary": "Create an order (starter contract)",
         "operationId": "createOrder",
         "requestBody": {
           "required": true,
@@ -70,7 +109,7 @@
     },
     "/orders/{id}": {
       "get": {
-        "summary": "Fetch one order",
+        "summary": "Fetch one order (starter contract)",
         "operationId": "getOrder",
         "parameters": [
           {
@@ -105,6 +144,423 @@
           }
         }
       }
+    },
+    "/api/v1/clearing-instructions": {
+      "get": {
+        "summary": "List recent clearing instructions",
+        "operationId": "listClearingInstructions",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recent clearing instructions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ClearingInstructionResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Submit an external clearing instruction (Idempotent per GEN-07)",
+        "operationId": "createClearingInstruction",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Client-generated idempotency UUID reused across retries of the same instruction.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Correlation-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClearingInstructionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Clearing instruction accepted for asynchronous settlement; identical repeats replay stored response.",
+            "headers": {
+              "Idempotency-Replayed": {
+                "schema": {
+                  "type": "boolean"
+                }
+              },
+              "X-Correlation-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClearingInstructionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error (e.g., missing Idempotency-Key or invalid IBAN/amount).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Idempotency key reused with a different request body (IDEMPOTENCY_KEY_REUSED) or concurrent in-flight conflict.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Upstream timeout.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "callbacks": {
+          "settlementResultWebhook": {
+            "{$S3_BASE_URL}/api/v1/settlement-callbacks": {
+              "post": {
+                "summary": "Outgoing reliable settlement result webhook sent by S5 to S3 (STL-FR-06)",
+                "description": "Delivered via transactional outbox relay with exponential backoff until S3 returns 2xx. All retry attempts carry the exact same X-LabBank-Event-Id header so S3 can deduplicate safely.\n",
+                "parameters": [
+                  {
+                    "name": "X-LabBank-Event-Id",
+                    "in": "header",
+                    "required": true,
+                    "description": "Unique event UUID persisted in outbox; identical across all delivery attempts.",
+                    "schema": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  {
+                    "name": "Idempotency-Key",
+                    "in": "header",
+                    "required": false,
+                    "schema": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  {
+                    "name": "X-Correlation-ID",
+                    "in": "header",
+                    "required": true,
+                    "schema": {
+                      "type": "string"
+                    }
+                  }
+                ],
+                "requestBody": {
+                  "required": true,
+                  "content": {
+                    "application/json": {
+                      "schema": {
+                        "$ref": "#/components/schemas/SettlementWebhookPayload"
+                      }
+                    }
+                  }
+                },
+                "responses": {
+                  "200": {
+                    "description": "Webhook acknowledged by S3."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/clearing-instructions/{id}": {
+      "get": {
+        "summary": "Fetch one clearing instruction by ID",
+        "operationId": "getClearingInstruction",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Correlation-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Instruction found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClearingInstructionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Instruction not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/clearing-instructions/by-key/{key}": {
+      "get": {
+        "summary": "Fetch a clearing instruction by its Idempotency-Key",
+        "operationId": "getClearingInstructionByKey",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Correlation-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Instruction found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClearingInstructionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Instruction not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/clearing-instructions/{id}/ledger-entries": {
+      "post": {
+        "summary": "Post settlement and fee entry to S2 Ledger (Should)",
+        "operationId": "syncClearingLedgerEntry",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Correlation-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ledger entry posted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClearingInstructionResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "S2 Ledger service unavailable after bounded retries.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "S2 Ledger timed out; ledger_status recorded as UNKNOWN.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/simulator/config": {
+      "get": {
+        "summary": "Read active S5 simulator configuration (STL-FR-08 / STL-FR-09)",
+        "operationId": "getSimulatorConfig",
+        "responses": {
+          "200": {
+            "description": "Current simulator configuration.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimulatorConfig"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Update S5 simulator configuration for delay, duplicate webhooks, and out-of-order delivery",
+        "operationId": "updateSimulatorConfig",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimulatorConfig"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated simulator configuration.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimulatorConfig"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/settlement-reports": {
+      "get": {
+        "summary": "Get daily settlement report",
+        "description": "دریافت گزارش تسویه‌های یک روز کاری جهت بررسی و تطبیق مغایرت‌ها",
+        "operationId": "getSettlementReport",
+        "parameters": [
+          {
+            "name": "date",
+            "in": "query",
+            "required": false,
+            "description": "تاریخ روز کاری مورد نظر (YYYY-MM-DD)",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "example": "2026-10-31"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Settlement report fetched successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettlementReportData"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -118,6 +574,7 @@
           "status": {
             "type": "string",
             "enum": [
+              "UP",
               "ok"
             ]
           }
@@ -186,6 +643,429 @@
           },
           "message": {
             "type": "string"
+          }
+        }
+      },
+      "ProblemDetails": {
+        "type": "object",
+        "required": [
+          "type",
+          "title",
+          "status",
+          "code",
+          "detail",
+          "correlation_id"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "format": "uri"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "VALIDATION_ERROR",
+              "NOT_FOUND",
+              "CONFLICT",
+              "IDEMPOTENCY_KEY_REUSED",
+              "TRANSACTION_ID_CONFLICT",
+              "SERVICE_UNAVAILABLE",
+              "UPSTREAM_TIMEOUT"
+            ]
+          },
+          "detail": {
+            "type": "string"
+          },
+          "correlation_id": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          }
+        }
+      },
+      "ClearingInstructionRequest": {
+        "type": "object",
+        "required": [
+          "destination_iban",
+          "amount"
+        ],
+        "properties": {
+          "transaction_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source_iban": {
+            "type": "string",
+            "pattern": "^IR[0-9]{24}$"
+          },
+          "destination_iban": {
+            "type": "string",
+            "pattern": "^IR[0-9]{24}$",
+            "description": "Canonical Iranian IBAN. IBANs ending with 0000 are rejected per STL-BR-01."
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "currency": {
+            "type": "string",
+            "default": "IRR"
+          },
+          "settlement_type": {
+            "type": "string",
+            "enum": [
+              "RTGS",
+              "SATNA",
+              "PAYA",
+              "ACH"
+            ],
+            "default": "RTGS"
+          }
+        }
+      },
+      "ClearingInstructionResponse": {
+        "type": "object",
+        "required": [
+          "instruction_id",
+          "transaction_id",
+          "external_reference",
+          "idempotency_key",
+          "correlation_id",
+          "destination_iban",
+          "amount",
+          "currency",
+          "settlement_type",
+          "status",
+          "created_at"
+        ],
+        "properties": {
+          "instruction_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "transaction_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "external_reference": {
+            "type": "string"
+          },
+          "idempotency_key": {
+            "type": "string"
+          },
+          "correlation_id": {
+            "type": "string"
+          },
+          "source_iban": {
+            "type": "string",
+            "nullable": true
+          },
+          "destination_iban": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "settlement_type": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "ACCEPTED",
+              "PROCESSING",
+              "CLEARING",
+              "SETTLED",
+              "FAILED",
+              "SETTLED_CONFIRMED",
+              "RECEIVED",
+              "PENDING_REVIEW",
+              "FUNDS_RESERVED",
+              "COMPLETED",
+              "REJECTED",
+              "REVERSED"
+            ]
+          },
+          "failure_code": {
+            "type": "string",
+            "nullable": true
+          },
+          "failure_reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "ledger_status": {
+            "type": "string",
+            "nullable": true
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "settled_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "SimulatorConfig": {
+        "type": "object",
+        "properties": {
+          "delay_ms": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Simulated settlement processing delay in milliseconds (STL-FR-08)."
+          },
+          "duplicate_webhooks": {
+            "type": "boolean",
+            "description": "When true, sends the settlement webhook twice with identical X-LabBank-Event-Id (STL-FR-09)."
+          },
+          "out_of_order": {
+            "type": "boolean",
+            "description": "When true, also emits a stale out-of-order PROCESSING webhook event (STL-FR-09)."
+          },
+          "transient_failure_rate": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "failure_rate": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        }
+      },
+      "SettlementWebhookPayload": {
+        "type": "object",
+        "required": [
+          "event_id",
+          "event_type",
+          "event_version",
+          "occurred_at",
+          "producer",
+          "correlation_id",
+          "aggregate_id",
+          "data"
+        ],
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "ClearingSettled",
+              "ClearingRejected",
+              "ClearingProcessing"
+            ]
+          },
+          "event_version": {
+            "type": "integer"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "producer": {
+            "type": "string",
+            "enum": [
+              "settlement"
+            ]
+          },
+          "correlation_id": {
+            "type": "string"
+          },
+          "aggregate_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "instruction_id",
+              "transaction_id",
+              "destination_iban",
+              "amount",
+              "currency",
+              "settlement_type",
+              "status"
+            ],
+            "properties": {
+              "instruction_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "transaction_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "external_reference": {
+                "type": "string"
+              },
+              "destination_iban": {
+                "type": "string"
+              },
+              "amount": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "currency": {
+                "type": "string"
+              },
+              "settlement_type": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "failure_code": {
+                "type": "string",
+                "nullable": true
+              },
+              "failure_reason": {
+                "type": "string",
+                "nullable": true
+              },
+              "settled_at": {
+                "type": "string",
+                "format": "date-time",
+                "nullable": true
+              }
+            }
+          }
+        }
+      },
+      "SettlementReportData": {
+        "type": "object",
+        "required": [
+          "report_id",
+          "business_date",
+          "generated_at",
+          "summary",
+          "transactions"
+        ],
+        "properties": {
+          "report_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "business_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "generated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/SettlementReportSummary"
+          },
+          "transactions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SettlementReportItem"
+            }
+          }
+        }
+      },
+      "SettlementReportSummary": {
+        "type": "object",
+        "required": [
+          "totalCount",
+          "totalAmount",
+          "successCount",
+          "failedCount"
+        ],
+        "properties": {
+          "totalCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalAmount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "successCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "failedCount": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "SettlementReportItem": {
+        "type": "object",
+        "required": [
+          "transactionId",
+          "sourceIban",
+          "destinationIban",
+          "amount",
+          "currency",
+          "settlementType",
+          "status",
+          "createdAt"
+        ],
+        "properties": {
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "correlationId": {
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "type": "string"
+          },
+          "sourceIban": {
+            "type": "string"
+          },
+          "destinationIban": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "settlementType": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "failureReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "settledAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
           }
         }
       }

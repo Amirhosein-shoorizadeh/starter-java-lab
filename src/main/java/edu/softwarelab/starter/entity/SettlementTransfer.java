@@ -1,12 +1,16 @@
 package edu.softwarelab.starter.entity;
 
 import jakarta.persistence.*;
+import org.springframework.data.domain.Persistable;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
 @Entity
 @Table(name = "settlement_transfers")
-public class SettlementTransfer {
+public class SettlementTransfer implements Persistable<UUID> {
+
+    @Transient
+    private boolean persisted = false;
 
     @Id
     @Column(name = "id", nullable = false, updatable = false)
@@ -58,6 +62,12 @@ public class SettlementTransfer {
     @Column(name = "settled_at")
     private OffsetDateTime settledAt;
 
+    @Column(name = "external_reference", length = 100)
+    private String externalReference;
+
+    @Column(name = "ledger_status", length = 30)
+    private String ledgerStatus;
+
     @PrePersist
     public void prePersist() {
         if (this.id == null) {
@@ -66,6 +76,18 @@ public class SettlementTransfer {
         if (this.createdAt == null) {
             this.createdAt = OffsetDateTime.now();
         }
+    }
+
+    @PostPersist
+    @PostLoad
+    private void markPersisted() {
+        this.persisted = true;
+    }
+
+    @Override
+    @Transient
+    public boolean isNew() {
+        return !persisted;
     }
 
     public UUID getId() { return id; }
@@ -100,4 +122,8 @@ public class SettlementTransfer {
     public void setCreatedAt(OffsetDateTime createdAt) { this.createdAt = createdAt; }
     public OffsetDateTime getSettledAt() { return settledAt; }
     public void setSettledAt(OffsetDateTime settledAt) { this.settledAt = settledAt; }
+    public String getExternalReference() { return externalReference; }
+    public void setExternalReference(String externalReference) { this.externalReference = externalReference; }
+    public String getLedgerStatus() { return ledgerStatus; }
+    public void setLedgerStatus(String ledgerStatus) { this.ledgerStatus = ledgerStatus; }
 }
