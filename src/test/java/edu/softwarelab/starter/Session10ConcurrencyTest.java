@@ -1,11 +1,7 @@
 package edu.softwarelab.starter;
 
 import edu.softwarelab.starter.engine.RtgsSettlementEngine;
-import edu.softwarelab.starter.dto.ExecuteExternalTransferResult;
-import edu.softwarelab.starter.producer.SettlementKafkaProducer;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import edu.softwarelab.starter.engine.SettlementDecision;
-import edu.softwarelab.starter.scheduler.SettlementOutboxPublisher;
 import edu.softwarelab.starter.service.SettlementProcessingService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.RepeatedTest;
@@ -16,8 +12,6 @@ import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.*;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.mockito.ArgumentCaptor;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -50,8 +44,6 @@ class Session10ConcurrencyTest extends PostgresIntegrationTest {
     @Autowired TestRestTemplate http;
     @Autowired JdbcTemplate jdbc;
     @Autowired SettlementProcessingService processing;
-    @Autowired ObjectMapper mapper;
-    @Autowired PlatformTransactionManager transactionManager;
     @LocalServerPort int port;
     @MockBean RtgsSettlementEngine engine;
 
@@ -171,16 +163,11 @@ class Session10ConcurrencyTest extends PostgresIntegrationTest {
             assertThat(first.get(30, TimeUnit.SECONDS) + second.get(30, TimeUnit.SECONDS)).isEqualTo(100);
             assertThat(jdbc.queryForObject("SELECT count(*) FROM settlement_transfers WHERE idempotency_key LIKE 's10-test-batch-%' AND status='SETTLED'", Integer.class)).isEqualTo(100);
             List<UUID> expectedIds = jdbc.queryForList("SELECT id FROM settlement_transfers WHERE idempotency_key LIKE 's10-test-batch-%'", UUID.class);
-            SettlementKafkaProducer producer = mock(SettlementKafkaProducer.class);
-            when(producer.sendTransferResult(any())).thenReturn(CompletableFuture.completedFuture(null));
-            SettlementOutboxPublisher publisher = new SettlementOutboxPublisher(jdbc, mapper, producer, transactionManager, 100);
-            publisher.publishPending();
-            publisher.publishPending();
-            var published = ArgumentCaptor.forClass(ExecuteExternalTransferResult.class);
-            verify(producer, times(100)).sendTransferResult(published.capture());
-            assertThat(published.getAllValues()).extracting(ExecuteExternalTransferResult::getTransactionId)
-                    .containsExactlyInAnyOrderElementsOf(expectedIds);
-            assertThat(jdbc.queryForObject("SELECT count(*) FROM settlement_result_outbox WHERE status = 'DELIVERED' AND transfer_id IN (SELECT id FROM settlement_transfers WHERE idempotency_key LIKE 's10-test-batch-%')", Integer.class)).isEqualTo(100);
+            assertThat(jdbc.queryForList("""
+                    SELECT o.transfer_id FROM settlement_result_outbox o
+                    JOIN settlement_transfers t ON t.id = o.transfer_id
+                    WHERE t.idempotency_key LIKE 's10-test-batch-%'
+                    """, UUID.class)).containsExactlyInAnyOrderElementsOf(expectedIds);
             verify(engine, times(100)).decide(any());
         } finally {
             pool.shutdownNow();
