@@ -20,6 +20,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.mockito.ArgumentCaptor;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.boot.test.mock.mockito.MockBean;
 
 import java.util.*;
@@ -36,6 +38,15 @@ import static org.mockito.Mockito.*;
         "spring.datasource.hikari.maximum-pool-size=30"
 })
 class Session10ConcurrencyTest extends PostgresIntegrationTest {
+
+    @DynamicPropertySource
+    static void isolateConcurrencySchema(DynamicPropertyRegistry registry) {
+        String database = POSTGRES == null ? System.getenv("DB_URL") : POSTGRES.getJdbcUrl();
+        String schema = "s10_" + UUID.randomUUID().toString().replace("-", "");
+        registry.add("spring.datasource.url",
+                () -> database + (database.contains("?") ? "&" : "?") + "currentSchema=" + schema);
+        registry.add("spring.flyway.default-schema", () -> schema);
+    }
 
     @Autowired TestRestTemplate http;
     @Autowired JdbcTemplate jdbc;
