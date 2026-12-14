@@ -5,7 +5,6 @@ import edu.softwarelab.starter.dto.ExecuteExternalTransferResult;
 import edu.softwarelab.starter.producer.SettlementKafkaProducer;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import edu.softwarelab.starter.engine.SettlementDecision;
-import edu.softwarelab.starter.scheduler.SettlementBatchWorker;
 import edu.softwarelab.starter.scheduler.SettlementOutboxPublisher;
 import edu.softwarelab.starter.service.SettlementProcessingService;
 import org.junit.jupiter.api.AfterEach;
@@ -55,8 +54,6 @@ class Session10ConcurrencyTest extends PostgresIntegrationTest {
     @Autowired PlatformTransactionManager transactionManager;
     @LocalServerPort int port;
     @MockBean RtgsSettlementEngine engine;
-    @MockBean SettlementBatchWorker batchWorker;
-    @MockBean SettlementOutboxPublisher outboxPublisher;
 
     @AfterEach
     void cleanOnlySession10Rows() {
