@@ -63,10 +63,10 @@ public class SettlementStateService {
         if (limit < 1) return List.of();
         return jdbcTemplate.query("""
                 WITH picked AS (
-                    SELECT id, pg_sleep(0.01) FROM settlement_transfers
+                    SELECT id FROM settlement_transfers
                     WHERE settlement_type = ? AND status = ?
                     ORDER BY created_at, id
-                    LIMIT ?
+                    LIMIT ? FOR UPDATE SKIP LOCKED
                 )
                 UPDATE settlement_transfers AS transfer
                    SET status = ?, processing_started_at = ?, attempt_count = transfer.attempt_count + 1

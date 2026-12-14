@@ -81,7 +81,6 @@ public class ClearingInstructionService {
                 throw new ConflictException("این شناسهٔ دستور قبلاً با اطلاعات متفاوت ثبت شده است.");
             }
             SettlementTransfer keyOwner = transfers.findByIdempotencyKey(idempotencyKey).orElse(null);
-            if (keyOwner == null) throw new ConflictException("Transfer already exists.");
             if (keyOwner == null || keyOwner.getId().equals(transferId)) return existing.getId();
             throw new ConflictException("این کلید ثبت تکراری قبلاً برای دستور دیگری استفاده شده است.");
         }
