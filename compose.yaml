@@ -1,0 +1,11 @@
+include:
+  - docker-compose.yml
+
+services:
+  service-2:
+    extends:
+      file: docker-compose.yml
+      service: service
+    container_name: s5-service-2
+    ports: !override
+      - "8086:8085"

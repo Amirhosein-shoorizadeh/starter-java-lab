@@ -13,7 +13,9 @@ import org.testcontainers.containers.PostgreSQLContainer;
 @SpringBootTest
 @TestPropertySource(properties = {
         "kafka.listeners.auto-startup=false",
-        "settlement.rtgs.latency-ms=0"
+        "settlement.rtgs.latency-ms=0",
+        "settlement.worker.enabled=false",
+        "settlement.outbox.publisher-enabled=false"
 })
 public abstract class PostgresIntegrationTest {
 
