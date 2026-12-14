@@ -1,10 +1,14 @@
 package edu.softwarelab.starter.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import edu.softwarelab.starter.consumer.InvalidTransferErrorHandler;
+import edu.softwarelab.starter.exception.ValidationException;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -13,9 +17,13 @@ import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.core.ProducerFactory;
+import org.springframework.kafka.listener.ConsumerRecordRecoverer;
+import org.springframework.kafka.listener.ContainerProperties;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.support.converter.StringJsonMessageConverter;
+import org.springframework.kafka.support.serializer.DeserializationException;
 import org.springframework.kafka.support.serializer.JsonSerializer;
+import org.springframework.messaging.converter.MessageConversionException;
 import org.springframework.util.backoff.FixedBackOff;
 
 import java.util.HashMap;
@@ -29,6 +37,8 @@ import java.util.Map;
  */
 @Configuration
 public class KafkaClustersConfig {
+
+    private static final Logger log = LoggerFactory.getLogger(KafkaClustersConfig.class);
 
     @Value("${kafka.clusters.s3.bootstrap-servers:localhost:9092}")
     private String s3Bootstrap;
@@ -46,8 +56,38 @@ public class KafkaClustersConfig {
     }
 
     @Bean(name = "s3ListenerFactory")
-    public ConcurrentKafkaListenerContainerFactory<String, String> s3ListenerFactory(ObjectMapper objectMapper) {
-        return listenerFactory(s3Bootstrap, objectMapper);
+    public ConcurrentKafkaListenerContainerFactory<String, String> s3ListenerFactory(
+            ObjectMapper objectMapper,
+            InvalidTransferErrorHandler invalidTransferErrorHandler) {
+        ConcurrentKafkaListenerContainerFactory<String, String> factory =
+                listenerFactory(s3Bootstrap, objectMapper);
+        factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.MANUAL_IMMEDIATE);
+        factory.setCommonErrorHandler(createS3ErrorHandler(invalidTransferErrorHandler));
+        return factory;
+    }
+
+    public static DefaultErrorHandler createS3ErrorHandler(InvalidTransferErrorHandler invalidTransferErrorHandler) {
+        ConsumerRecordRecoverer recoverer = (record, ex) -> {
+            if (InvalidTransferErrorHandler.isValidationOrConversionFailure(ex)) {
+                invalidTransferErrorHandler.handleUnreadableRecord(record, ex);
+                return;
+            }
+            log.error("Kafka transfer persistence failed; preserving uncommitted offset for recovery. "
+                            + "topic={}, partition={}, offset={}",
+                    record != null ? record.topic() : "unknown",
+                    record != null ? record.partition() : -1,
+                    record != null ? record.offset() : -1L,
+                    ex);
+            throw new IllegalStateException("Preserving offset after transfer persistence failure", ex);
+        };
+        DefaultErrorHandler errorHandler = new DefaultErrorHandler(recoverer, new FixedBackOff(1000L, 3L));
+        errorHandler.addNotRetryableExceptions(
+                ValidationException.class,
+                IllegalArgumentException.class,
+                MessageConversionException.class,
+                DeserializationException.class);
+        errorHandler.setAckAfterHandle(false);
+        return errorHandler;
     }
 
     @Bean(name = "s6ListenerFactory")
