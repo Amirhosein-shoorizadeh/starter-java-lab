@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { api } from './api/client';
 import type { components } from './api/schema';
+import ClearingInstructionForm from './components/ClearingInstructionForm';
 
 type SettlementReportData = components['schemas']['SettlementReportData'];
 
@@ -107,6 +108,7 @@ export default function App() {
 
   return (
     <div style={containerStyle}>
+      <ClearingInstructionForm />
       <header style={{ textAlign: 'center', marginBottom: '28px' }}>
         <h2 style={{ margin: '0 0 6px 0', color: '#0f172a' }}>داشبورد سامانه تسویه (S5)</h2>
         <span style={{ fontSize: '13px', color: '#64748b' }}>پایش وضعیت سرویس و گزارش تسویه روزانه</span>

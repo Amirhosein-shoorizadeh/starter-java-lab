@@ -6,6 +6,8 @@ import edu.softwarelab.starter.engine.SettlementDecision;
 import edu.softwarelab.starter.engine.TransientSettlementException;
 import edu.softwarelab.starter.entity.SettlementTransfer;
 import edu.softwarelab.starter.producer.SettlementKafkaProducer;
+import edu.softwarelab.starter.scheduler.SettlementBatchWorker;
+import edu.softwarelab.starter.scheduler.SettlementOutboxPublisher;
 import edu.softwarelab.starter.repository.SettlementTransferRepository;
 import edu.softwarelab.starter.service.SettlementProcessingService;
 import edu.softwarelab.starter.service.SettlementProcessingService.ProcessingOutcome;
@@ -17,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.TestPropertySource;
 
 import java.time.Duration;
 import java.time.OffsetDateTime;
@@ -32,6 +35,12 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 @SpringBootTest
+@TestPropertySource(properties = {
+        "kafka.listeners.auto-startup=false",
+        "settlement.rtgs.latency-ms=0",
+        "settlement.worker.enabled=false",
+        "settlement.outbox.publisher-enabled=false"
+})
 class SettlementProcessingFlowTest {
 
     private static final String IBAN = "IR000120000000000000000002";
@@ -42,6 +51,9 @@ class SettlementProcessingFlowTest {
     /** اگر موتور/سرویس‌ها به Kafka چیزی بفرستند، تست می‌شکند (معیار ۷). */
     @MockBean
     SettlementKafkaProducer s3Producer;
+
+    @MockBean SettlementBatchWorker batchWorker;
+    @MockBean SettlementOutboxPublisher outboxPublisher;
 
     @Autowired SettlementProcessingService processing;
     @Autowired SettlementStateService state;

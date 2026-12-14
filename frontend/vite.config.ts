@@ -10,6 +10,7 @@ export default defineConfig({
       '/health': 'http://localhost:8085',
       '/orders': 'http://localhost:8085',
       '/ready': 'http://localhost:8085',
+      '/api/v1/clearing-instructions': 'http://localhost:8085',
     },
   },
   test: {

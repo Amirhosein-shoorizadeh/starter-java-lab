@@ -69,8 +69,32 @@ public class SettlementProcessingService {
             log.info("Transfer {} was claimed or finalized by someone else", transferId);
             return ProcessingOutcome.SKIPPED;
         }
+        transfer.setStatus(SettlementStatus.PROCESSING);
+        transfer.setAttemptCount(transfer.getAttemptCount() + 1);
+        return processClaimed(transfer);
+    }
 
-        int attempt = transfer.getAttemptCount() + 1; // claim یک واحد اضافه کرده است
+    /** Called only for rows already claimed by {@link SettlementStateService#claimPendingBatch(int)}. */
+    private ProcessingOutcome processClaimed(UUID transferId) {
+        SettlementTransfer transfer = repository.findById(transferId).orElse(null);
+        return processClaimed(transfer);
+    }
+
+    private ProcessingOutcome processClaimed(SettlementTransfer transfer) {
+        if (transfer == null || !SettlementStatus.PROCESSING.equals(transfer.getStatus())) {
+            return ProcessingOutcome.SKIPPED;
+        }
+        UUID transferId = transfer.getId();
+        SettlementEngine engine = engines.stream()
+                .filter(e -> e.supports(transfer.getSettlementType()))
+                .findFirst()
+                .orElse(null);
+        if (engine == null) {
+            state.release(transferId);
+            return ProcessingOutcome.SKIPPED;
+        }
+
+        int attempt = transfer.getAttemptCount();
         SettlementDecision decision;
         try {
             decision = engine.decide(transfer);
@@ -96,6 +120,15 @@ public class SettlementProcessingService {
                 : ProcessingOutcome.FAILED;
     }
 
+    /** Each worker claims rows in PostgreSQL; competing workers skip those row locks. */
+    public int processPendingBatch(int limit) {
+        List<UUID> claimed = state.claimPendingBatch(limit);
+        for (UUID id : claimed) {
+            processClaimed(id);
+        }
+        return claimed.size();
+    }
+
     /** برای فراخوانی دستی یا scheduler آینده: PROCESSINGهای گیرکرده را آزاد می‌کند. */
     public int recoverStuck() {
         return state.recoverStuck(Duration.ofSeconds(stuckTimeoutSeconds));
@@ -103,13 +136,6 @@ public class SettlementProcessingService {
 
     /** برای فراخوانی دستی یا scheduler آینده: RTGSهای ACCEPTED مانده را دوباره پردازش می‌کند. */
     public int retryPending(int limit) {
-        List<UUID> ids = repository.findAcceptedIdsByType(SettlementType.RTGS, PageRequest.of(0, limit));
-        int processed = 0;
-        for (UUID id : ids) {
-            if (process(id) != ProcessingOutcome.SKIPPED) {
-                processed++;
-            }
-        }
-        return processed;
+        return processPendingBatch(limit);
     }
 }
