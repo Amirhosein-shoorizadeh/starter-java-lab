@@ -6,10 +6,10 @@
 
 | بخش بحرانی | قاعده | تست | اجرای قرمز | اجرای سبز | سازوکار | ADR |
 |---|---|---|---|---|---|---|
-| پذیرش دستور | شناسه و بدنه یکسان با کلیدهای متفاوت: ده پاسخ ۲۰۲ و یک ردیف | `concurrentDifferentKeysForSameTransferReturnOneInstruction` | [CI شاخه آزمایش](https://github.com/Amirhosein-shoorizadeh/starter-java-lab/actions/runs/49319310564) | ۱۰ تکرار تنظیم شده؛ نتیجه در انتظار CI | کلید اصلی و `ON CONFLICT DO NOTHING` | [۰۰۱](../adr/001-transfer-idempotency-and-batch-claim.md) |
-| برداشت دسته | دو Worker، ۱۰۰ دستور و یک نتیجه برای هر دستور | `concurrentWorkersClaimOneHundredCommandsExactlyOnce` | [CI شاخه آزمایش](https://github.com/Amirhosein-shoorizadeh/starter-java-lab/actions/runs/49319310564) | ۱۰ تکرار تنظیم شده؛ نتیجه در انتظار CI | `FOR UPDATE SKIP LOCKED` و Outbox تراکنشی | [۰۰۱](../adr/001-transfer-idempotency-and-batch-claim.md)، [۰۰۲](../adr/002-transactional-outbox.md) |
+| پذیرش دستور | شناسه و بدنه یکسان با کلیدهای متفاوت: ده پاسخ ۲۰۲ و یک ردیف | `concurrentDifferentKeysForSameTransferReturnOneInstruction` | [CI شاخه آزمایش](https://github.com/Amirhosein-shoorizadeh/starter-java-lab/actions/runs/49319310564) | [۱۰ تکرار موفق](https://github.com/Amirhosein-shoorizadeh/starter-java-lab/actions/runs/49322815662) | کلید اصلی و `ON CONFLICT DO NOTHING` | [۰۰۱](../adr/001-transfer-idempotency-and-batch-claim.md) |
+| برداشت دسته | دو Worker، ۱۰۰ دستور و یک نتیجه برای هر دستور | `concurrentWorkersClaimOneHundredCommandsExactlyOnce` | [CI شاخه آزمایش](https://github.com/Amirhosein-shoorizadeh/starter-java-lab/actions/runs/49319310564) | [۱۰ تکرار موفق](https://github.com/Amirhosein-shoorizadeh/starter-java-lab/actions/runs/49322815662) | `FOR UPDATE SKIP LOCKED` و Outbox تراکنشی | [۰۰۱](../adr/001-transfer-idempotency-and-batch-claim.md)، [۰۰۲](../adr/002-transactional-outbox.md) |
 
-در کامیت آزمایش، بازپخش شناسه با کلید تازه موقتاً به ۴۰۹ تبدیل شد و قفل برداشت دسته حذف شد. کامیت بعدی هر دو سازوکار را بازگرداند.
+در کامیت آزمایش، بازپخش شناسه با کلید تازه موقتاً به ۴۰۹ تبدیل شد و قفل برداشت دسته حذف شد. هر دو تست شکست خوردند. پس از بازگرداندن سازوکارها، [CI سبز](https://github.com/Amirhosein-shoorizadeh/starter-java-lab/actions/runs/49322815662) هر سه تست هم‌زمانی را ۱۰ بار اجرا کرد: ۳۲ آزمون با دو آزمون تکمیلی، بدون شکست.
 
 ## ۲. دو نمونه از سرویس
 
@@ -28,12 +28,13 @@
 |---|---|---|---|
 | اتصال Maven به PostgreSQL محلی برقرار نشد | `08001` | JDBC نتوانست اتصال برقرار کند | تست PostgreSQL در CI با سرویس جداگانه اجرا می‌شود |
 | راه‌اندازی Compose پاسخ نداد | — | علت مشخص نشد | پیکربندی با `docker compose config -q` بررسی شد |
+| شمار ارسال‌های Producer آزمایشی در CI کمتر از ۱۰۰ بود | — | منشأ اختلاف تأیید نشد | آزمون جداگانهٔ برداشت دسته، ۱۰۰ نتیجهٔ پایدار Outbox و یک فراخوانی موتور برای هر دستور را بررسی کرد؛ تحویل Kafka تأیید نشده است |
 
 ## ۴. Idempotency-Key هم‌زمان
 
 - Endpoint: `POST /api/v1/clearing-instructions`
 - تست: `concurrentSameKeyRequestsReplayOneInstruction`.
-- انتظار: ۱۰ پاسخ ۲۰۲ با یک شناسه و دقیقاً یک ردیف؛ نتیجه در انتظار CI.
+- نتیجه: در هر ۱۰ تکرار CI، هر ۱۰ درخواست پاسخ ۲۰۲ با یک شناسه گرفتند و دقیقاً یک ردیف ذخیره شد.
 - جلوگیری از اثر دوم: [درج شرطی و بازخوانی دستور](../../src/main/java/edu/softwarelab/starter/service/ClearingInstructionService.java#L70).
 
 ## ۵. فرانت‌اند
