@@ -292,6 +292,29 @@ After publishing, the repository can optionally be marked as a template in GitHu
 - [ ] Every member gets the successful `/health` response locally.
 - [ ] The report includes the team repository URL and evidence of each member's successful run.
 
+## Testing simulated network faults
+
+Export the variables in `.env.example` to the application process and set
+`SETTLEMENT_FAULT_SIMULATOR_ENABLED=true`. The shared policy can be overridden
+per field for RTGS and ACH/PAYA.
+
+- To test delay only, set the engine's minimum and maximum delay to the same
+  value and use failure probability `0`. A completed wait lets processing
+  continue normally. The wait takes place after the claim transaction commits.
+- To force a timeout, use failure probability `1` and the single failure type
+  `TIMEOUT`. Simulated timeouts, connection resets and temporary network errors
+  occur before the engine runs. They release the claim for a later attempt
+  without writing a final result, even when the normal engine retry limit has
+  been reached. Reset the probability to allow a later attempt to proceed.
+- RTGS can exercise the policy through its normal processing flow. This
+  checkout has no ACH settlement engine or scheduled ACH processing. To test
+  its policy, call `SettlementProcessingService.process(id)` with a pending
+  ACH/PAYA transfer. After a clean probe the transfer remains available for
+  processing and no settlement result is created.
+- The global flag controls the shared simulator. The existing RTGS engine
+  settings are independent; set `RTGS_LATENCY_MS`, `RTGS_TRANSIENT_RATE` and
+  `RTGS_FAILURE_RATE` to `0` to isolate the shared policy in a test.
+
 ## Troubleshooting
 
 - **Connection refused:** start the service and check its terminal output and port.
