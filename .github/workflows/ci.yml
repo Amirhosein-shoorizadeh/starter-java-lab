@@ -52,6 +52,9 @@ jobs:
 
       - name: Test
         run: mvn --batch-mode --no-transfer-progress test
+        env:
+          SETTLEMENT_WORKER_ENABLED: 'false'
+          SETTLEMENT_OUTBOX_PUBLISHER_ENABLED: 'false'
 
       - name: Build
         run: mvn --batch-mode --no-transfer-progress -DskipTests package
