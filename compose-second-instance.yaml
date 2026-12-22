@@ -1,0 +1,29 @@
+services:
+  service:
+    container_name: s10verify-service
+
+  postgres:
+    container_name: s10verify-postgres
+
+  kafka:
+    container_name: s10verify-kafka
+
+  service-2:
+    container_name: s10verify-service-2
+    build: .
+    ports:
+      - "8086:8085"
+    restart: unless-stopped
+    environment:
+      SERVER_PORT: 8085
+      DB_URL: jdbc:postgresql://postgres:5432/${DB_NAME:-s5_settlement_db}
+      DB_USERNAME: ${DB_USERNAME:-labbank_s5}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD را در .env تعریف کنید}
+      DB_POOL_MAX_SIZE: 30
+      KAFKA_S3_BOOTSTRAP_SERVERS: kafka:19092
+      KAFKA_S6_BOOTSTRAP_SERVERS: kafka:19092
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_started

@@ -18,6 +18,9 @@ public class SettlementTransfer {
     @Column(name = "correlation_id", nullable = false, length = 100)
     private String correlationId;
 
+    @Column(name = "causation_id")
+    private UUID causationId;
+
     /** پیام S3 شبای مبدأ نمی‌فرستد، پس nullable است. */
     @Column(name = "source_iban", length = 26)
     private String sourceIban;
@@ -71,6 +74,8 @@ public class SettlementTransfer {
     public void setIdempotencyKey(String idempotencyKey) { this.idempotencyKey = idempotencyKey; }
     public String getCorrelationId() { return correlationId; }
     public void setCorrelationId(String correlationId) { this.correlationId = correlationId; }
+    public UUID getCausationId() { return causationId; }
+    public void setCausationId(UUID causationId) { this.causationId = causationId; }
     public String getSourceIban() { return sourceIban; }
     public void setSourceIban(String sourceIban) { this.sourceIban = sourceIban; }
     public String getDestinationIban() { return destinationIban; }

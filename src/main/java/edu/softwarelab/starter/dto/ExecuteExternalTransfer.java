@@ -1,5 +1,6 @@
 package edu.softwarelab.starter.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Data;
 
@@ -36,8 +37,19 @@ public class ExecuteExternalTransfer {
     @JsonProperty("operation_id")
     private UUID operationId;
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonProperty("settlement_type")
+    private String settlementType;
+
     @JsonProperty("data")
     private TransferData data;
+
+    public String resolveSettlementType() {
+        if (data != null && data.getSettlementType() != null && !data.getSettlementType().isBlank()) {
+            return data.getSettlementType();
+        }
+        return settlementType;
+    }
 
     @Data
     public static class TransferData {
@@ -49,5 +61,9 @@ public class ExecuteExternalTransfer {
 
         @JsonProperty("currency")
         private String currency = "IRR";
+
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        @JsonProperty("settlement_type")
+        private String settlementType;
     }
 }
