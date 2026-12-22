@@ -1,0 +1,57 @@
+# Compose setup for Session 09 local failure scenarios & M8 verification
+# Runs S5 service (from local built jar/container) + PostgreSQL + S3 Webhook Stub
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: s5-s09-postgres
+    ports:
+      - "5433:5432"
+    environment:
+      POSTGRES_DB: s5_settlement_db
+      POSTGRES_USER: labbank_s5
+      POSTGRES_PASSWORD: s09_local_password
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U labbank_s5 -d s5_settlement_db"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  s3-stub:
+    image: node:20-alpine
+    container_name: s5-s09-s3-stub
+    ports:
+      - "8083:8083"
+    volumes:
+      - ./scripts/s3-stub.mjs:/app/s3-stub.mjs:ro
+    command: ["node", "/app/s3-stub.mjs"]
+
+  service:
+    image: eclipse-temurin:21-jre
+    container_name: s5-s09-service
+    ports:
+      - "8085:8085"
+    restart: unless-stopped
+    volumes:
+      - ./target/starter-service.jar:/app/app.jar:ro
+    command: ["java", "-jar", "/app/app.jar"]
+    environment:
+      SERVER_PORT: 8085
+      DB_URL: jdbc:postgresql://postgres:5432/s5_settlement_db
+      DB_USERNAME: labbank_s5
+      DB_PASSWORD: s09_local_password
+      KAFKA_LISTENERS_AUTO_STARTUP: "false"
+      S3_BASE_URL: http://s3-stub:8083
+      S3_WEBHOOK_PATH: /api/v1/settlement-callbacks
+      S3_CONNECT_TIMEOUT_MS: 300
+      S3_TIMEOUT_MS: 700
+      S3_MAX_ATTEMPTS: 3
+      WEBHOOK_RELAY_ENABLED: "true"
+      WEBHOOK_RELAY_INTERVAL_MS: 500
+      SETTLEMENT_RECOVERY_ENABLED: "true"
+      SETTLEMENT_RECOVERY_INTERVAL_MS: 5000
+      SIMULATOR_DELAY_MS: 100
+    depends_on:
+      postgres:
+        condition: service_healthy
+      s3-stub:
+        condition: service_started

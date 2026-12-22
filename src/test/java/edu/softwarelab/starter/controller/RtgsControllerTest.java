@@ -1,5 +1,6 @@
 package edu.softwarelab.starter.controller;
 
+import edu.softwarelab.starter.PostgresIntegrationTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -12,7 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
-public class RtgsControllerTest {
+public class RtgsControllerTest extends PostgresIntegrationTest {
 
     @Autowired
     private MockMvc mockMvc;

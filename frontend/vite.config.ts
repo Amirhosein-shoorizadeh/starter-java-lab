@@ -6,6 +6,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
+      '/api': 'http://localhost:8085',
       '/settlement-reports': 'http://localhost:8085',
       '/health': 'http://localhost:8085',
       '/orders': 'http://localhost:8085',

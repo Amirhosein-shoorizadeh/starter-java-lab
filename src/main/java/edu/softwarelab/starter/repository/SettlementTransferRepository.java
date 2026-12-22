@@ -72,7 +72,7 @@ public interface SettlementTransferRepository extends JpaRepository<SettlementTr
     /** بازیابی تراکنش‌هایی که پروسه وسط پردازش‌شان کرش کرده است. */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE SettlementTransfer t SET t.status = 'ACCEPTED', t.processingStartedAt = NULL " +
-           "WHERE t.status = 'PROCESSING' AND t.processingStartedAt < :cutoff")
+           "WHERE t.status = 'PROCESSING' AND (t.processingStartedAt IS NULL OR t.processingStartedAt < :cutoff)")
     int releaseStuck(@Param("cutoff") OffsetDateTime cutoff);
 
     @Query("SELECT t.id FROM SettlementTransfer t " +

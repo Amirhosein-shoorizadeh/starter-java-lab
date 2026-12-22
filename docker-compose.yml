@@ -14,6 +14,14 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD را در .env تعریف کنید}
       KAFKA_S3_BOOTSTRAP_SERVERS: kafka:19092
       KAFKA_S6_BOOTSTRAP_SERVERS: kafka:19092
+      S3_BASE_URL: ${S3_BASE_URL:-http://s3-stub:8083}
+      S3_WEBHOOK_PATH: ${S3_WEBHOOK_PATH:-/api/v1/settlement-callbacks}
+      S3_CONNECT_TIMEOUT_MS: ${S3_CONNECT_TIMEOUT_MS:-300}
+      S3_TIMEOUT_MS: ${S3_TIMEOUT_MS:-700}
+      S3_MAX_ATTEMPTS: ${S3_MAX_ATTEMPTS:-3}
+      LEDGER_ENABLED: ${LEDGER_ENABLED:-false}
+      LEDGER_BASE_URL: ${LEDGER_BASE_URL:-http://ledger:8082}
+      LEDGER_TIMEOUT_MS: ${LEDGER_TIMEOUT_MS:-700}
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O- http://127.0.0.1:8085/health || exit 1"]
       interval: 10s
