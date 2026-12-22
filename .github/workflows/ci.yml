@@ -84,3 +84,38 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  perf-smoke:
+    name: Perf Smoke
+    runs-on: ubuntu-latest
+    needs: [backend]
+    timeout-minutes: 15
+    env:
+      DB_PASSWORD: secret_s5_pass
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare .env
+        run: |
+          cp .env.example .env
+          sed -i 's/DB_PASSWORD=change_me/DB_PASSWORD=secret_s5_pass/' .env
+
+      - name: Start service and database
+        run: docker compose up -d --build --wait service postgres
+
+      - name: Load small CI dataset
+        run: |
+          docker compose exec -T postgres psql -U labbank_s5 s5_settlement_db < perf/seed-ci.sql
+
+      - name: k6 smoke
+        run: |
+          docker compose run --rm k6 run \
+            -e BASE_URL=http://service:8085/api/v1 \
+            -e "PATH_TEMPLATE=/settlement-reports?date={id}" \
+            -e IDS=data/dates-ci.txt \
+            -e P95_MS=15000 \
+            k6/smoke.js
+
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs --tail 200 service
