@@ -4,9 +4,11 @@ import edu.softwarelab.starter.dto.ExecuteExternalTransferResult;
 import edu.softwarelab.starter.kafka.KafkaTopics;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.support.SendResult;
 import org.springframework.stereotype.Component;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import java.util.concurrent.CompletableFuture;
 
 @Component
 public class SettlementKafkaProducer {
@@ -19,10 +21,12 @@ public class SettlementKafkaProducer {
     }
 
     // ارسال پاسخ انتقال وجه به S3 (کلید پیام: transaction_id)
-    public void sendTransferResult(ExecuteExternalTransferResult result) {
+    public CompletableFuture<SendResult<String, Object>> sendTransferResult(ExecuteExternalTransferResult result) {
         log.info("Sending ExecuteExternalTransferResult for transactionId: {}", result.getTransactionId());
         // ارسال پاسخ به تاپیک نتیجه عملیات
-        kafkaTemplate.send(KafkaTopics.EVT_OPERATION_RESULT, result.getTransactionId().toString(), result);
+        CompletableFuture<SendResult<String, Object>> send =
+                kafkaTemplate.send(KafkaTopics.EVT_OPERATION_RESULT, result.getTransactionId().toString(), result);
         System.out.println("Sending ExecuteExternalTransferResult for transactionId: " + result.getTransactionId());
+        return send;
     }
 }

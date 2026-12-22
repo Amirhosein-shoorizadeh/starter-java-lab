@@ -17,14 +17,6 @@ public final class SettlementStatus {
     private SettlementStatus() {
     }
 
-    public static boolean isInProgress(String status) {
-        return status != null && IN_PROGRESS_STATUSES.contains(status);
-    }
-
-    public static boolean isFinalized(String status) {
-        return status != null && FINALIZED_STATUSES.contains(status);
-    }
-
     public static boolean isReadyForProcessing(String status) {
         return PENDING.equals(status) || ACCEPTED.equals(status);
     }

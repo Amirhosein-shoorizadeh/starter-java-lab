@@ -13,11 +13,9 @@ import org.testcontainers.containers.PostgreSQLContainer;
 @SpringBootTest
 @TestPropertySource(properties = {
         "kafka.listeners.auto-startup=false",
-        "spring.task.scheduling.enabled=false",
         "settlement.rtgs.latency-ms=0",
-        "settlement.simulator.delay-ms=0",
-        "settlement.webhook.relay-enabled=false",
-        "settlement.recovery.enabled=false"
+        "settlement.worker.enabled=false",
+        "settlement.outbox.publisher-enabled=false"
 })
 public abstract class PostgresIntegrationTest {
 

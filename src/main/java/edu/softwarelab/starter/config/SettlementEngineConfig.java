@@ -17,7 +17,6 @@ public class SettlementEngineConfig {
 
     @Bean
     public RandomGenerator settlementRandom() {
-        // SecureRandom در java.base موجود است و در ایمیج‌های JRE بدون ماژول jdk.random هم خطا نمی‌دهد.
-        return new SecureRandom();
+        return new java.util.Random();
     }
 }

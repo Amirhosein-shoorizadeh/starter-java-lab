@@ -1,174 +1,83 @@
-import { describe, test, expect, beforeEach, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { ClearingInstructionForm } from './ClearingInstructionForm';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import ClearingInstructionForm from './ClearingInstructionForm';
 
-describe('ClearingInstructionForm (Session 09 Resilience)', () => {
+describe('ClearingInstructionForm', () => {
+  const transferId = '11111111-1111-4111-8111-111111111111';
+
   beforeEach(() => {
-    vi.restoreAllMocks();
+    vi.stubGlobal('crypto', { randomUUID: vi.fn().mockReturnValueOnce(transferId).mockReturnValueOnce('key-1') });
   });
 
-  test('generates Idempotency-Key with crypto.randomUUID(), reuses on retry, regenerates only on new form', async () => {
-    let seq = 0;
-    const uuidSpy = vi.spyOn(globalThis.crypto, 'randomUUID').mockImplementation(() => {
-      seq += 1;
-      return `00000000-0000-4000-8000-${String(seq).padStart(12, '0')}`;
-    });
-
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 202,
-      json: async () => ({
-        instruction_id: '11111111-1111-4111-8111-111111111111',
-        transaction_id: '11111111-1111-4111-8111-111111111111',
-        external_reference: 'STL-11111111',
-        idempotency_key: '00000000-0000-4000-8000-000000000001',
-        correlation_id: 'corr-1',
-        destination_iban: 'IR430120000000000000000001',
-        amount: 2500000,
-        currency: 'IRR',
-        settlement_type: 'RTGS',
-        status: 'ACCEPTED',
-        created_at: '2026-12-06T12:00:00Z',
-      }),
-    } as Response);
-    globalThis.fetch = fetchMock;
-
+  test('blocks a second click while the first request is pending', async () => {
+    let resolveRequest!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => { resolveRequest = resolve; });
+    const fetchMock = vi.fn()
+      .mockReturnValueOnce(pending)
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ transfer_id: transferId, status: 'ACCEPTED' }) });
+    vi.stubGlobal('fetch', fetchMock);
     render(<ClearingInstructionForm />);
-
-    const initialKey = screen.getByTestId('idempotency-key-display').textContent;
-    expect(initialKey).toBe('00000000-0000-4000-8000-000000000001');
-    expect(uuidSpy).toHaveBeenCalledTimes(1);
-
-    const submitBtn = screen.getByTestId('submit-instruction-btn') as HTMLButtonElement;
-    fireEvent.click(submitBtn);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(submitBtn.disabled).toBe(false));
-
-    // Re-submitting same form keeps the exact same Idempotency-Key
-    fireEvent.click(submitBtn);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(submitBtn.disabled).toBe(false));
-
-    const firstCallHeaders = fetchMock.mock.calls[0][1]?.headers as Record<string, string>;
-    const secondCallHeaders = fetchMock.mock.calls[1][1]?.headers as Record<string, string>;
-    expect(firstCallHeaders['Idempotency-Key']).toBe(initialKey);
-    expect(secondCallHeaders['Idempotency-Key']).toBe(initialKey);
-
-    // Opening a fresh form creates a fresh Idempotency-Key
-    fireEvent.click(screen.getByTestId('new-instruction-btn'));
-    const freshKey = screen.getByTestId('idempotency-key-display').textContent;
-    expect(freshKey).not.toBe(initialKey);
-  });
-
-  test('disables submit button while request is in flight so double click sends only once', async () => {
-    let resolveFetch!: (value: Response) => void;
-    const pendingPromise = new Promise<Response>((resolve) => {
-      resolveFetch = resolve;
-    });
-    const fetchMock = vi.fn().mockReturnValue(pendingPromise);
-    globalThis.fetch = fetchMock;
-
-    render(<ClearingInstructionForm />);
-    const submitBtn = screen.getByTestId('submit-instruction-btn') as HTMLButtonElement;
-
-    fireEvent.click(submitBtn);
-    expect(submitBtn.disabled).toBe(true);
-
-    // Second click while disabled does not trigger a second fetch
-    fireEvent.click(submitBtn);
+    fireEvent.change(screen.getByLabelText('شماره شبای مقصد'), { target: { value: 'IR123456789012345678901234' } });
+    fireEvent.change(screen.getByLabelText('مبلغ (ریال)'), { target: { value: '1000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'ثبت دستور' }));
+    fireEvent.click(screen.getByRole('button', { name: 'در حال ثبت…' }));
     expect(fetchMock).toHaveBeenCalledTimes(1);
-
-    resolveFetch({
-      ok: true,
-      status: 202,
-      json: async () => ({
-        instruction_id: '22222222-2222-4222-8222-222222222222',
-        transaction_id: '22222222-2222-4222-8222-222222222222',
-        external_reference: 'STL-22222222',
-        idempotency_key: 'k',
-        correlation_id: 'c',
-        destination_iban: 'IR430120000000000000000001',
-        amount: 2500000,
-        currency: 'IRR',
-        settlement_type: 'RTGS',
-        status: 'CLEARING',
-        created_at: '2026-12-06T12:00:00Z',
-      }),
-    } as Response);
-
-    await waitFor(() => expect(submitBtn.disabled).toBe(false));
+    resolveRequest({ status: 202, ok: true, json: async () => ({ transfer_id: transferId, status: 'ACCEPTED' }) } as Response);
+    await waitFor(() => expect(screen.getByText('دستور ثبت شد؛ وضعیت فعلی از سرویس دریافت شد.')).toBeTruthy());
   });
 
-  test.each([503, 504])('shows unknown outcome (never failed) on HTTP %i and allows status recheck', async (httpCode) => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce({
-        ok: false,
-        status: httpCode,
-      } as Response)
-      .mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        json: async () => ({
-          instruction_id: '33333333-3333-4333-8333-333333333333',
-          transaction_id: '33333333-3333-4333-8333-333333333333',
-          external_reference: 'STL-33333333',
-          idempotency_key: 'k',
-          correlation_id: 'c',
-          destination_iban: 'IR430120000000000000000001',
-          amount: 2500000,
-          currency: 'IRR',
-          settlement_type: 'RTGS',
-          status: 'CLEARING',
-          created_at: '2026-12-06T12:00:00Z',
-        }),
-      } as Response);
-    globalThis.fetch = fetchMock;
-
+  test('reloads current instruction status after a conflict', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ status: 409, ok: false, json: async () => ({ detail: 'برای این شناسه قبلاً دستور ثبت شده است.' }) })
+      .mockResolvedValueOnce({ status: 200, ok: true, json: async () => ({ transfer_id: transferId, status: 'PROCESSING' }) });
+    vi.stubGlobal('fetch', fetchMock);
     render(<ClearingInstructionForm />);
-    fireEvent.click(screen.getByTestId('submit-instruction-btn'));
-
-    await waitFor(() => {
-      const unknownPanel = screen.getByTestId('unknown-outcome-panel');
-      expect(unknownPanel.textContent).toContain('نتیجه هنوز معلوم نیست');
-      expect(unknownPanel.textContent).not.toContain('شکست خورد');
-    });
-    expect(screen.queryByTestId('instruction-error-banner')).toBeNull();
-
-    // User clicks recheck status button -> intermediate status CLEARING shown as status badge, not error
-    fireEvent.click(screen.getByTestId('recheck-status-btn'));
-    await waitFor(() => {
-      const badge = screen.getByTestId('instruction-status-badge');
-      expect(badge.textContent).toContain('CLEARING');
-    });
-    expect(screen.queryByTestId('instruction-error-banner')).toBeNull();
+    fireEvent.change(screen.getByLabelText('شماره شبای مقصد'), { target: { value: 'IR123456789012345678901234' } });
+    fireEvent.change(screen.getByLabelText('مبلغ (ریال)'), { target: { value: '1000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'ثبت دستور' }));
+    await waitFor(() => expect(screen.getByText(/وضعیت: PROCESSING/)).toBeTruthy());
+    expect(screen.getByText('برای این شناسه قبلاً دستور ثبت شده است. وضعیت فعلی دوباره بارگذاری شد.')).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  test('displays intermediate statuses as status badge rather than error banner', async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 202,
-      json: async () => ({
-        instruction_id: '44444444-4444-4444-8444-444444444444',
-        transaction_id: '44444444-4444-4444-8444-444444444444',
-        external_reference: 'STL-44444444',
-        idempotency_key: 'k',
-        correlation_id: 'c',
-        destination_iban: 'IR430120000000000000000001',
-        amount: 2500000,
-        currency: 'IRR',
-        settlement_type: 'RTGS',
-        status: 'PROCESSING',
-        created_at: '2026-12-06T12:00:00Z',
-      }),
-    } as Response);
-
+  test('rejects a malformed destination IBAN before sending a request', () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
     render(<ClearingInstructionForm />);
-    fireEvent.click(screen.getByTestId('submit-instruction-btn'));
+    fireEvent.change(screen.getByLabelText('شماره شبای مقصد'), { target: { value: '1111565656' } });
+    fireEvent.change(screen.getByLabelText('مبلغ (ریال)'), { target: { value: '1000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'ثبت دستور' }));
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.getByText('شماره شبای مقصد باید با IR شروع شود و پس از آن ۲۴ رقم داشته باشد.')).toBeTruthy();
+  });
 
-    await waitFor(() => {
-      expect(screen.getByTestId('instruction-status-badge').textContent).toContain('PROCESSING');
-    });
-    expect(screen.queryByTestId('instruction-error-banner')).toBeNull();
+  test('two forms sharing a transfer ID use distinct keys and show the server conflict', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ status: 202, ok: true, json: async () => ({ transfer_id: transferId, status: 'ACCEPTED' }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ transfer_id: transferId, status: 'ACCEPTED' }) })
+      .mockResolvedValueOnce({ status: 409, ok: false, json: async () => ({ detail: 'برای این شناسه قبلاً دستور ثبت شده است.' }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ transfer_id: transferId, status: 'SETTLED' }) });
+    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('crypto', { randomUUID: vi.fn()
+      .mockReturnValueOnce(transferId).mockReturnValueOnce('key-one')
+      .mockReturnValueOnce('22222222-2222-4222-8222-222222222222').mockReturnValueOnce('key-two') });
+    render(<><ClearingInstructionForm /><ClearingInstructionForm /></>);
+    const ids = screen.getAllByLabelText('شناسه دستور');
+    fireEvent.change(ids[1], { target: { value: transferId } });
+    const ibans = screen.getAllByLabelText('شماره شبای مقصد');
+    const amounts = screen.getAllByLabelText('مبلغ (ریال)');
+    for (const iban of ibans) fireEvent.change(iban, { target: { value: 'IR123456789012345678901234' } });
+    fireEvent.change(amounts[0], { target: { value: '1000' } });
+    fireEvent.change(amounts[1], { target: { value: '2000' } });
+
+    const buttons = screen.getAllByRole('button', { name: 'ثبت دستور' });
+    fireEvent.click(buttons[0]);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    fireEvent.click(buttons[1]);
+    await waitFor(() => expect(screen.getByText('برای این شناسه قبلاً دستور ثبت شده است. وضعیت فعلی دوباره بارگذاری شد.')).toBeTruthy());
+    const firstKey = fetchMock.mock.calls[0][1].headers['Idempotency-Key'];
+    const secondKey = fetchMock.mock.calls[2][1].headers['Idempotency-Key'];
+    expect(firstKey).not.toBe(secondKey);
+    expect(screen.getByText(/وضعیت: SETTLED/)).toBeTruthy();
   });
 });

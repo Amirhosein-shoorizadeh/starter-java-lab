@@ -1,482 +1,101 @@
-import React, { useState } from 'react';
-import type { components } from '../api/schema';
+import { useRef, useState } from 'react';
 
-type ClearingInstructionResponse = components['schemas']['ClearingInstructionResponse'];
+type Instruction = { transfer_id: string; status: string; failure_code?: string | null; failure_reason?: string | null };
+type Problem = { detail?: string; title?: string };
 
-interface ProblemDetails {
-  type?: string;
-  title?: string;
-  status?: number;
-  code?: string;
-  detail?: string;
-  correlation_id?: string;
-}
+export default function ClearingInstructionForm() {
+  const [transferId, setTransferId] = useState<string>(() => crypto.randomUUID());
+  const [idempotencyKey] = useState(() => crypto.randomUUID());
+  const [iban, setIban] = useState('');
+  const [amount, setAmount] = useState('');
+  const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
+  const [message, setMessage] = useState('');
+  const [instruction, setInstruction] = useState<Instruction | null>(null);
 
-const INTERMEDIATE_STATUSES = new Set([
-  'RECEIVED',
-  'PENDING_REVIEW',
-  'FUNDS_RESERVED',
-  'CLEARING',
-  'ACCEPTED',
-  'PROCESSING',
-  'PENDING',
-  'PARTIAL',
-]);
-
-const SUCCESS_STATUSES = new Set(['COMPLETED', 'SETTLED', 'SETTLED_CONFIRMED']);
-
-function statusLabel(status: string): string {
-  switch (status) {
-    case 'RECEIVED':
-      return 'دریافت‌شده (RECEIVED)';
-    case 'PENDING_REVIEW':
-      return 'در انتظار بررسی ریسک (PENDING_REVIEW)';
-    case 'FUNDS_RESERVED':
-      return 'مبلغ بلوکه‌شده (FUNDS_RESERVED)';
-    case 'CLEARING':
-      return 'در حال تسویه بین‌بانکی (CLEARING)';
-    case 'ACCEPTED':
-      return 'پذیرفته‌شده در صف تسویه (ACCEPTED)';
-    case 'PROCESSING':
-      return 'در حال پردازش تسویه (PROCESSING)';
-    case 'PENDING':
-      return 'در انتظار پردازش (PENDING)';
-    case 'PARTIAL':
-      return 'تطبیق ناقص (PARTIAL)';
-    case 'COMPLETED':
-    case 'SETTLED':
-    case 'SETTLED_CONFIRMED':
-      return `تسویه‌شده (${status})`;
-    case 'REJECTED':
-      return 'رد شده (REJECTED)';
-    case 'FAILED':
-      return 'ناموفق (FAILED)';
-    case 'REVERSED':
-      return 'برگشت‌خورده (REVERSED)';
-    default:
-      return status;
-  }
-}
-
-export const ClearingInstructionForm: React.FC = () => {
-  const [idempotencyKey, setIdempotencyKey] = useState<string>(() => crypto.randomUUID());
-  const [destinationIban, setDestinationIban] = useState<string>('IR430120000000000000000001');
-  const [sourceIban, setSourceIban] = useState<string>('');
-  const [amount, setAmount] = useState<string>('2500000');
-  const [settlementType, setSettlementType] = useState<'RTGS' | 'SATNA' | 'PAYA' | 'ACH'>('RTGS');
-
-  const [submitting, setSubmitting] = useState<boolean>(false);
-  const [checkingStatus, setCheckingStatus] = useState<boolean>(false);
-  const [instruction, setInstruction] = useState<ClearingInstructionResponse | null>(null);
-  const [unknownOutcomeMessage, setUnknownOutcomeMessage] = useState<string | null>(null);
-  const [errorBanner, setErrorBanner] = useState<string | null>(null);
-
-  const handleNewForm = () => {
-    setIdempotencyKey(crypto.randomUUID());
-    setInstruction(null);
-    setUnknownOutcomeMessage(null);
-    setErrorBanner(null);
-  };
-
-  const handleSubmit = async (event: React.FormEvent) => {
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting) {
+    if (inFlight.current) return;
+    const normalizedIban = iban.trim().toUpperCase();
+    if (!/^IR\d{24}$/.test(normalizedIban)) {
+      setMessage('شماره شبای مقصد باید با IR شروع شود و پس از آن ۲۴ رقم داشته باشد.');
       return;
     }
-
-    const parsedAmount = Number(amount);
-    if (!Number.isInteger(parsedAmount) || parsedAmount <= 0) {
-      setErrorBanner('مبلغ باید عدد صحیح مثبت (ریال) باشد.');
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(transferId)) {
+      setMessage('شناسه دستور باید یک UUID معتبر باشد.');
       return;
     }
-
-    setSubmitting(true);
-    setUnknownOutcomeMessage(null);
-    setErrorBanner(null);
-
-    const payload: Record<string, unknown> = {
-      destination_iban: destinationIban.trim(),
-      amount: parsedAmount,
-      currency: 'IRR',
-      settlement_type: settlementType,
-    };
-    if (sourceIban.trim()) {
-      payload.source_iban = sourceIban.trim();
+    if (!Number.isSafeInteger(Number(amount)) || Number(amount) <= 0) {
+      setMessage('مبلغ باید یک عدد صحیح بزرگ‌تر از صفر باشد.');
+      return;
     }
-
+    inFlight.current = true;
+    setBusy(true);
+    setMessage('');
     try {
       const response = await fetch('/api/v1/clearing-instructions', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Idempotency-Key': idempotencyKey,
-          'X-Correlation-ID': crypto.randomUUID(),
-        },
-        body: JSON.stringify(payload),
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
+        body: JSON.stringify({ transfer_id: transferId, dest_iban: normalizedIban, amount: Number(amount), currency: 'IRR' }),
       });
-
-      if (response.status === 503 || response.status === 504) {
-        setUnknownOutcomeMessage(
-          'نتیجه هنوز معلوم نیست (پاسخ قطعی از سرور نرسید). با دکمه‌ی زیر وضعیت را دوباره ببینید یا با همین کلید دوباره بفرستید.'
-        );
-        return;
-      }
-
-      if (!response.ok) {
-        let detail = `خطا در اعتبارسنجی یا ثبت درخواست (HTTP ${response.status})`;
+      if (response.status === 202) {
+        const accepted = await response.json() as Instruction;
+        let latest = accepted;
         try {
-          const problem: ProblemDetails = await response.json();
-          if (problem.detail) {
-            detail = problem.code ? `${problem.code}: ${problem.detail}` : problem.detail;
+          const current = await fetch(`/api/v1/clearing-instructions/${transferId}`);
+          if (current.ok) latest = await current.json() as Instruction;
+        } catch {
+          // The accepted response remains useful if the status refresh is temporarily unavailable.
+        }
+        setInstruction(latest);
+        setMessage('دستور ثبت شد؛ وضعیت فعلی از سرویس دریافت شد.');
+      } else if (response.status === 409) {
+        const problem = await response.json() as Problem;
+        const detail = problem.detail || problem.title || 'این دستور با درخواست دیگری تداخل دارد.';
+        let refreshed = false;
+        try {
+          const current = await fetch(`/api/v1/clearing-instructions/${transferId}`);
+          if (current.ok) {
+            setInstruction(await current.json() as Instruction);
+            refreshed = true;
           }
         } catch {
-          // keep fallback detail
+          // Keep the server's conflict detail visible even if the follow-up read fails.
         }
-        setErrorBanner(detail);
-        return;
+        setMessage(refreshed ? `${detail} وضعیت فعلی دوباره بارگذاری شد.` : `${detail} دریافت وضعیت فعلی ممکن نشد.`);
+      } else {
+        const problem = await response.json().catch(() => ({})) as Problem;
+        setMessage(problem.detail || `ثبت دستور ناموفق بود (${response.status}).`);
       }
-
-      const data: ClearingInstructionResponse = await response.json();
-      setInstruction(data);
     } catch {
-      setUnknownOutcomeMessage(
-        'نتیجه هنوز معلوم نیست (ارتباط شبکه قطع شد). برای جلوگیری از ثبت تکراری، فرم جدید باز نکنید و وضعیت را دوباره ببینید.'
-      );
+      setMessage('ارتباط با سرویس برقرار نشد. وضعیت دستور را دوباره بررسی کنید.');
     } finally {
-      setSubmitting(false);
+      inFlight.current = false;
+      setBusy(false);
     }
-  };
-
-  const handleRefreshStatus = async () => {
-    if (checkingStatus) {
-      return;
-    }
-    setCheckingStatus(true);
-    setErrorBanner(null);
-
-    try {
-      const url = instruction?.instruction_id
-        ? `/api/v1/clearing-instructions/${instruction.instruction_id}`
-        : `/api/v1/clearing-instructions/by-key/${encodeURIComponent(idempotencyKey)}`;
-
-      const response = await fetch(url, {
-        headers: {
-          'X-Correlation-ID': crypto.randomUUID(),
-        },
-      });
-
-      if (response.status === 503 || response.status === 504) {
-        setUnknownOutcomeMessage('نتیجه هنوز معلوم نیست؛ سرویس موقتاً در دسترس نیست. لطفاً دوباره وضعیت را ببینید.');
-        return;
-      }
-
-      if (response.status === 404) {
-        setUnknownOutcomeMessage(
-          'نتیجه هنوز معلوم نیست و درخواستی با این کلید ثبت نشده است. می‌توانید همین فرم را دوباره ثبت کنید.'
-        );
-        return;
-      }
-
-      if (!response.ok) {
-        setErrorBanner(`خطا در استعلام وضعیت (HTTP ${response.status})`);
-        return;
-      }
-
-      const data: ClearingInstructionResponse = await response.json();
-      setInstruction(data);
-      setUnknownOutcomeMessage(null);
-    } catch {
-      setUnknownOutcomeMessage('نتیجه هنوز معلوم نیست (خطای شبکه هنگام استعلام وضعیت).');
-    } finally {
-      setCheckingStatus(false);
-    }
-  };
+  }
 
   return (
-    <div style={cardStyle}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-        <h3 style={{ margin: 0, fontSize: '16px', color: '#1e293b' }}>
-          ثبت دستور تسویه بیرونی (POST /api/v1/clearing-instructions)
-        </h3>
-        <button
-          type="button"
-          data-testid="new-instruction-btn"
-          onClick={handleNewForm}
-          disabled={submitting}
-          style={secondaryBtnStyle}
-        >
-          فرم جدید (کلید تازه)
-        </button>
-      </div>
-
-      <div style={{ fontSize: '12px', color: '#475569', marginBottom: '14px' }}>
-        <span>Idempotency-Key فعلی: </span>
-        <code data-testid="idempotency-key-display" style={{ direction: 'ltr', display: 'inline-block' }}>
-          {idempotencyKey}
-        </code>
-      </div>
-
-      <form onSubmit={handleSubmit}>
-        <div style={gridStyle}>
-          <div>
-            <label htmlFor="dest-iban-input" style={labelStyle}>
-              شبای مقصد (اجباری)
-            </label>
-            <input
-              id="dest-iban-input"
-              data-testid="dest-iban-input"
-              type="text"
-              value={destinationIban}
-              onChange={(e) => setDestinationIban(e.target.value)}
-              placeholder="IR430120000000000000000001"
-              style={{ ...inputStyle, direction: 'ltr' }}
-              required
-            />
-          </div>
-
-          <div>
-            <label htmlFor="source-iban-input" style={labelStyle}>
-              شبای مبدأ (اختیاری)
-            </label>
-            <input
-              id="source-iban-input"
-              data-testid="source-iban-input"
-              type="text"
-              value={sourceIban}
-              onChange={(e) => setSourceIban(e.target.value)}
-              placeholder="IR120120000000000000000001"
-              style={{ ...inputStyle, direction: 'ltr' }}
-            />
-          </div>
-
-          <div>
-            <label htmlFor="amount-input" style={labelStyle}>
-              مبلغ (ریال)
-            </label>
-            <input
-              id="amount-input"
-              data-testid="amount-input"
-              type="number"
-              min={1}
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              style={inputStyle}
-              required
-            />
-          </div>
-
-          <div>
-            <label htmlFor="type-select" style={labelStyle}>
-              نوع تسویه
-            </label>
-            <select
-              id="type-select"
-              data-testid="type-select"
-              value={settlementType}
-              onChange={(e) => setSettlementType(e.target.value as 'RTGS' | 'SATNA' | 'PAYA' | 'ACH')}
-              style={inputStyle}
-            >
-              <option value="RTGS">RTGS (لحظه‌ای)</option>
-              <option value="SATNA">SATNA</option>
-              <option value="PAYA">PAYA (دسته‌ای)</option>
-              <option value="ACH">ACH</option>
-            </select>
-          </div>
-        </div>
-
-        <button
-          type="submit"
-          data-testid="submit-instruction-btn"
-          disabled={submitting}
-          style={{
-            ...submitBtnStyle,
-            opacity: submitting ? 0.65 : 1,
-            cursor: submitting ? 'not-allowed' : 'pointer',
-          }}
-        >
-          {submitting ? 'در حال ارسال...' : 'ثبت دستور تسویه'}
-        </button>
+    <section className="card" aria-labelledby="instruction-title">
+      <h3 id="instruction-title">ثبت دستور تسویه</h3>
+      <form onSubmit={submit}>
+        <label>شناسه دستور
+          <input required value={transferId} onChange={(event) => setTransferId(event.target.value)} />
+        </label>
+        <small>برای آزمون دو تب، این شناسه را در تب دیگر هم وارد کنید؛ کلید تکرار هر تب جداگانه ساخته می‌شود.</small>
+        <label>شماره شبای مقصد
+          <input required maxLength={26} value={iban} onChange={(event) => setIban(event.target.value)} />
+        </label>
+        <label>مبلغ (ریال)
+          <input required min="1" type="number" value={amount} onChange={(event) => setAmount(event.target.value)} />
+        </label>
+        <button type="submit" disabled={busy}>{busy ? 'در حال ثبت…' : 'ثبت دستور'}</button>
       </form>
-
-      {unknownOutcomeMessage && (
-        <div data-testid="unknown-outcome-panel" style={unknownCardStyle}>
-          <div style={{ fontWeight: 600, color: '#92400e', marginBottom: '6px' }}>وضعیت نامعلوم (۵۰۳ / ۵۰۴ / قطعی ارتباط)</div>
-          <p style={{ margin: '0 0 10px 0', fontSize: '13px', color: '#78350f' }}>{unknownOutcomeMessage}</p>
-          <button
-            type="button"
-            data-testid="recheck-status-btn"
-            onClick={handleRefreshStatus}
-            disabled={checkingStatus}
-            style={warningBtnStyle}
-          >
-            {checkingStatus ? 'در حال استعلام...' : 'بررسی مجدد وضعیت'}
-          </button>
-        </div>
-      )}
-
-      {errorBanner && (
-        <div data-testid="instruction-error-banner" style={errorCardStyle}>
-          <span style={{ fontSize: '13px', color: '#b91c1c' }}>{errorBanner}</span>
-        </div>
-      )}
-
-      {instruction && (
-        <div data-testid="instruction-status-card" style={statusCardStyle}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-            <span style={{ fontSize: '14px', fontWeight: 600 }}>وضعیت دستور تسویه:</span>
-            <span data-testid="instruction-status-badge" style={getBadgeStyle(instruction.status)}>
-              {statusLabel(instruction.status)}
-            </span>
-          </div>
-
-          <div style={{ fontSize: '13px', color: '#334155', lineHeight: 1.7 }}>
-            <div>
-              <strong>شناسه‌ی دستور:</strong>{' '}
-              <code style={{ direction: 'ltr', display: 'inline-block' }}>{instruction.instruction_id}</code>
-            </div>
-            <div>
-              <strong>مرجع بیرونی:</strong>{' '}
-              <code style={{ direction: 'ltr', display: 'inline-block' }}>{instruction.external_reference}</code>
-            </div>
-            {instruction.failure_reason && (
-              <div>
-                <strong>علت نهایی:</strong> {instruction.failure_reason}
-              </div>
-            )}
-          </div>
-
-          <button
-            type="button"
-            data-testid="refresh-instruction-btn"
-            onClick={handleRefreshStatus}
-            disabled={checkingStatus}
-            style={{ ...secondaryBtnStyle, marginTop: '10px' }}
-          >
-            {checkingStatus ? 'در حال به‌روزرسانی...' : 'مشاهده مجدد وضعیت'}
-          </button>
-        </div>
-      )}
-    </div>
+      {message && <p role="status">{message}</p>}
+      {instruction && <p>شناسه: <code>{instruction.transfer_id}</code> — وضعیت: {instruction.status}
+        {instruction.failure_reason && <><br />دلیل رد: {instruction.failure_reason}</>}
+        {instruction.failure_code && <> ({instruction.failure_code})</>}
+      </p>}
+    </section>
   );
-};
-
-function getBadgeStyle(status: string): React.CSSProperties {
-  if (SUCCESS_STATUSES.has(status)) {
-    return {
-      backgroundColor: '#dcfce7',
-      color: '#15803d',
-      padding: '4px 10px',
-      borderRadius: '9999px',
-      fontSize: '12px',
-      fontWeight: 600,
-    };
-  }
-  if (INTERMEDIATE_STATUSES.has(status)) {
-    return {
-      backgroundColor: '#dbeafe',
-      color: '#1d4ed8',
-      padding: '4px 10px',
-      borderRadius: '9999px',
-      fontSize: '12px',
-      fontWeight: 600,
-    };
-  }
-  return {
-    backgroundColor: '#fee2e2',
-    color: '#b91c1c',
-    padding: '4px 10px',
-    borderRadius: '9999px',
-    fontSize: '12px',
-    fontWeight: 600,
-  };
 }
-
-const cardStyle: React.CSSProperties = {
-  backgroundColor: '#fff',
-  border: '1px solid #e2e8f0',
-  borderRadius: '10px',
-  padding: '20px',
-  boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
-  marginTop: '24px',
-};
-
-const gridStyle: React.CSSProperties = {
-  display: 'grid',
-  gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-  gap: '12px',
-  marginBottom: '14px',
-};
-
-const labelStyle: React.CSSProperties = {
-  display: 'block',
-  fontSize: '13px',
-  fontWeight: 600,
-  marginBottom: '4px',
-  color: '#334155',
-};
-
-const inputStyle: React.CSSProperties = {
-  width: '100%',
-  boxSizing: 'border-box',
-  padding: '8px 10px',
-  border: '1px solid #cbd5e1',
-  borderRadius: '6px',
-  fontSize: '13px',
-};
-
-const submitBtnStyle: React.CSSProperties = {
-  width: '100%',
-  padding: '10px 16px',
-  backgroundColor: '#2563eb',
-  color: '#fff',
-  border: 'none',
-  borderRadius: '6px',
-  fontSize: '14px',
-  fontWeight: 600,
-};
-
-const secondaryBtnStyle: React.CSSProperties = {
-  padding: '6px 12px',
-  backgroundColor: '#f1f5f9',
-  color: '#334155',
-  border: '1px solid #cbd5e1',
-  borderRadius: '6px',
-  fontSize: '12px',
-  fontWeight: 600,
-  cursor: 'pointer',
-};
-
-const warningBtnStyle: React.CSSProperties = {
-  padding: '7px 14px',
-  backgroundColor: '#d97706',
-  color: '#fff',
-  border: 'none',
-  borderRadius: '6px',
-  fontSize: '13px',
-  fontWeight: 600,
-  cursor: 'pointer',
-};
-
-const unknownCardStyle: React.CSSProperties = {
-  marginTop: '14px',
-  backgroundColor: '#fffbeb',
-  border: '1px solid #fcd34d',
-  borderRadius: '8px',
-  padding: '12px',
-};
-
-const errorCardStyle: React.CSSProperties = {
-  marginTop: '14px',
-  backgroundColor: '#fef2f2',
-  border: '1px solid #fecaca',
-  borderRadius: '8px',
-  padding: '12px',
-};
-
-const statusCardStyle: React.CSSProperties = {
-  marginTop: '14px',
-  backgroundColor: '#f8fafc',
-  border: '1px solid #cbd5e1',
-  borderRadius: '8px',
-  padding: '14px',
-};
