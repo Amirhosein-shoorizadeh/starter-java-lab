@@ -1,6 +1,8 @@
 package edu.softwarelab.starter.controller;
 
+import edu.softwarelab.starter.dto.CursorPageResponse;
 import edu.softwarelab.starter.dto.SettlementDailyReportEvent;
+import edu.softwarelab.starter.dto.SettlementReportItem;
 import edu.softwarelab.starter.service.SettlementReportService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -47,5 +49,18 @@ public class SettlementReportController {
         );
 
         return ResponseEntity.ok(reportEvent.data());
+    }
+
+    @GetMapping("/transactions")
+    public ResponseEntity<CursorPageResponse<SettlementReportItem>> getSettlementReportTransactions(
+            @RequestParam(name = "date", required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam(name = "limit", defaultValue = "50") int limit,
+            @RequestParam(name = "cursor", required = false) String cursor
+    ) {
+        LocalDate targetDate = (date != null) ? date : LocalDate.now().minusDays(1);
+        return ResponseEntity.ok(
+                reportService.getDailyReportTransactionsPage(targetDate, limit, cursor)
+        );
     }
 }
