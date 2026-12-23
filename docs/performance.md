@@ -77,11 +77,20 @@
 - **فرضیه درست بود؟** بخشی از فرضیه (نبود Index روی `settled_at` و انجام `Parallel Seq Scan` با حذف حدود ۹۵۰٬۰۰۰ ردیف و `External Merge Sort` روی دیسک) دقیقاً تأیید شد؛ علاوه بر آن، شواهد JFR نشان داد که در کنار گلوگاه پرس‌وجو (`16.4%` از زمان نمونه‌برداری‌شده حتی در کش گرم)، انتقال و سریال‌سازی یک‌جای ۵۰٬۰۰۰ ردیف (~۲۰ مگابایت JSON) بخش بزرگی از زمان نوشتن روی سوکت (`SocketWrapperBase.doWrite`) و حافظه JVM را اشباع می‌کند.
 
 ## ۵. بهبود (فقط یکی)
+- **تغییر:** افزودن Index ترکیبی `(settled_at, status)` روی جدول `settlement_transfers` در مایگریشن `V6__add_settlement_transfers_settled_at_status_idx.sql` با دستور زیر:
 
-- **تغییر:** افزودن Index ترکیبی `(settled_at, status)` روی جدول `settlement_transfers` در مایگریشن `V6__add_settlement_transfers_settled_at_status_idx.sql` (`CREATE INDEX IF NOT EXISTS idx_settlement_transfers_settled_at_status ON settlement_transfers (settled_at, status);`؛ نسخه‌ی V6 پس از V4 و V5 موجود در شاخه‌ی `main` شماره‌گذاری شد تا با مایگریشن‌های هم‌زمانی جلسه ۱۰ تداخل نداشته باشد) — لینک Pull Request: `<لینک PR>`
-- **چرا این و نه گزینه‌های دیگر:** بدون تغییر قرارداد API گزارش کلی (که S6 و آزمون‌های قرارداد به آن وابسته‌اند)، `Parallel Seq Scan` یک میلیون ردیفی را حذف می‌کند و دسترسی مستقیم به صفحات روز کاری را ممکن می‌سازد.
-- **هزینه‌اش:** افزایش اندک فضای دیسک برای Index و سربار جزئی هنگام `INSERT`/`UPDATE` روی ستون‌های `settled_at` و `status` (با نسخه‌ی قبلی سرویس کاملاً سازگار است).
+  ```sql
+  CREATE INDEX IF NOT EXISTS idx_settlement_transfers_settled_at_status
+  ON settlement_transfers (settled_at, status);
+  ```
 
+  نسخه V6 پس از مایگریشن‌های V4 و V5 موجود در شاخه `main` شماره‌گذاری شد تا با مایگریشن‌های هم‌زمانی جلسه ۱۰ تداخل نداشته باشد.
+
+  **لینک Pull Request:** [PR #40](https://github.com/Amirhosein-shoorizadeh/starter-java-lab/pull/40)
+
+- **چرا این و نه گزینه‌های دیگر:** بدون تغییر قرارداد API گزارش کلی (که S6 و آزمون‌های قرارداد به آن وابسته‌اند)، اسکن کامل یک میلیون ردیفی (`Parallel Seq Scan`) را حذف می‌کند و دسترسی مستقیم به صفحات روز کاری را ممکن می‌سازد.
+
+- **هزینه‌اش:** افزایش اندک فضای دیسک موردنیاز برای Index و سربار جزئی هنگام اجرای `INSERT` و `UPDATE` روی ستون‌های `settled_at` و `status`. این تغییر با نسخه قبلی سرویس کاملاً سازگار است.
 ## ۶. پیش و پس (همان اسکریپت، همان داده، همان ماشین)
 
 | متریک (میانه‌ی سه اجرا) | پیش | پس | تغییر |
@@ -97,11 +106,9 @@
 - **EXPLAIN و Profile پس از تغییر:**
   - `EXPLAIN (ANALYZE, BUFFERS)` پس از تغییر (اجرای سوم از ۳ اجرا): `Parallel Seq Scan` و `External Merge Sort` (`Execution Time: 171.484 ms`، `read=16963`) به `Bitmap Index Scan on idx_settlement_transfers_settled_at_status` + `Parallel Bitmap Heap Scan` (`Execution Time: 32.388 ms`، `shared hit=1438`، صفر خواندن از دیسک) تبدیل شد.
   - در `docs/perf/profile-after.svg` (`6063.3 ms` مجموع نمونه‌برداری در `28` پشتهٔ یکتا)، سهم انتظار `Hibernate/PostgreSQL` از **۱۶.۴٪** به **۱.۶٪ (`97.8 ms`)** کاهش یافت و زمان باقی‌مانده عمدتاً مربوط به سریال‌سازی JSON و ارسال پاسخ بزرگ ۵۰٬۰۰۰ ردیفی (`98.1%`) است.
-
 - **تست‌های هم‌زمانی جلسه‌ی ۱۰ و نگهبان CI پس از تغییر:**
-  - اجرای کامل آزمون‌های بک‌اند روی PostgreSQL 16 (شامل آزمون‌های هم‌زمانی جلسه ۱۰ و آزمون‌های Cursor pagination) در محیط محلی با `SETTLEMENT_WORKER_ENABLED=false` و `SETTLEMENT_OUTBOX_PUBLISHER_ENABLED=false`: `122` آزمون اجرا، `0` شکست، `4` آزمون قرارداد همسایه `Skipped` (لینک CI در GitHub: `<لینک اجرای سبز CI>`).
-  - شبیه‌سازی Job نگهبان `perf-smoke` روی داده‌ی ۱۰٬۰۰۰ ردیفی `perf/seed-ci.sql` با `k6/smoke.js` (`5 req/s`, `30s`, آستانه `15000 ms`): `151/151 checks` موفق، `0.00%` خطا، `p95 = 20 ms` (لینک اجرای سبز `perf-smoke`: `<لینک اجرای سبز perf-smoke>`).
-
+  - اجرای کامل آزمون‌های بک‌اند روی PostgreSQL 16 (شامل آزمون‌های هم‌زمانی جلسه ۱۰ و آزمون‌های Cursor pagination) در محیط محلی با `SETTLEMENT_WORKER_ENABLED=false` و `SETTLEMENT_OUTBOX_PUBLISHER_ENABLED=false`: `122` آزمون اجرا، `0` شکست، `4` آزمون قرارداد همسایه `Skipped` ([مشاهده اجرای سبز CI در GitHub Actions](https://github.com/Amirhosein-shoorizadeh/starter-java-lab/actions/runs/51354894849/job/158659745711?pr=40)).
+  - شبیه‌سازی Job نگهبان `perf-smoke` روی داده‌ی ۱۰٬۰۰۰ ردیفی `perf/seed-ci.sql` با `k6/smoke.js` (`5 req/s`, `30s`, آستانه `15000 ms`): `151/151 checks` موفق، `0.00%` خطا، `p95 = 20 ms` ([مشاهده اجرای سبز Job perf-smoke](https://github.com/Amirhosein-shoorizadeh/starter-java-lab/actions/runs/51354894849/job/158660910291?pr=40)).
 ## ۷. وضعیت الزام
 
 **برآورده شد.** میانه‌ی `p95` در سه اجرای متوالی با `RATE=1 req/s` و ۱٬۰۰۰٬۰۰۰ ردیف (۵۰٬۰۰۰ ردیف در هر روز) به **۶۲۵.۹ میلی‌ثانیه** (`0.00%` خطا، `dropped = 0`) رسید که بسیار کمتر از آستانه الزام **۵۰۰۰ میلی‌ثانیه (۵ ثانیه)** است. گلوگاه بعدی (در صورت نیاز به نرخ درخواست بالاتر) حجم ۲۰ مگابایتی پاسخ JSON برای ۵۰٬۰۰۰ ردیف در هر درخواست است که برای نمای کاربری در فرانت‌اند با صفحه‌بندی Cursor (`GET /api/v1/settlement-reports/transactions?limit=50`) برطرف شد.
