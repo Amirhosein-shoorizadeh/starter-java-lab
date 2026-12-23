@@ -81,15 +81,16 @@ public interface SettlementTransferRepository extends JpaRepository<SettlementTr
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE SettlementTransfer t SET t.status = 'PROCESSING', " +
            "t.processingStartedAt = :now, t.attemptCount = t.attemptCount + 1 " +
-           "WHERE t.id = :id AND t.status IN ('PENDING', 'ACCEPTED')")
-    int claim(@Param("id") UUID id, @Param("now") OffsetDateTime now);
+           "WHERE t.id = :id AND t.attemptCount = :previousAttempt AND t.status IN ('PENDING', 'ACCEPTED')")
+    int claim(@Param("id") UUID id, @Param("previousAttempt") int previousAttempt, @Param("now") OffsetDateTime now);
 
     /** نتیجه‌ی نهایی فقط از PROCESSING نوشته می‌شود؛ پس هر تراکنش حداکثر یک نتیجه‌ی نهایی دارد. */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE SettlementTransfer t SET t.status = :status, t.settledAt = :now, " +
            "t.failureCode = :code, t.failureReason = :reason " +
-           "WHERE t.id = :id AND t.status = 'PROCESSING'")
+           "WHERE t.id = :id AND t.status = 'PROCESSING' AND t.attemptCount = :attempt")
     int finalizeTransfer(@Param("id") UUID id,
+                         @Param("attempt") int attempt,
                          @Param("status") String status,
                          @Param("now") OffsetDateTime now,
                          @Param("code") String code,
@@ -98,8 +99,8 @@ public interface SettlementTransferRepository extends JpaRepository<SettlementTr
     /** بعد از خطای موقت، تراکنش برای تلاش بعدی به ACCEPTED برمی‌گردد. */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE SettlementTransfer t SET t.status = 'ACCEPTED', t.processingStartedAt = NULL " +
-           "WHERE t.id = :id AND t.status = 'PROCESSING'")
-    int release(@Param("id") UUID id);
+           "WHERE t.id = :id AND t.status = 'PROCESSING' AND t.attemptCount = :attempt")
+    int release(@Param("id") UUID id, @Param("attempt") int attempt);
 
     /** بازیابی تراکنش‌هایی که پروسه وسط پردازش‌شان کرش کرده است. */
     @Modifying(clearAutomatically = true, flushAutomatically = true)

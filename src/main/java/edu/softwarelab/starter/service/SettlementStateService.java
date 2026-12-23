@@ -33,6 +33,8 @@ public class SettlementStateService {
 
     private static final int MAX_REASON_LENGTH = 255;
 
+    public record Claim(UUID id, int attempt) {}
+
     private final SettlementTransferRepository repository;
     private final SettlementResultOutboxRepository outboxRepository;
     private final JdbcTemplate jdbcTemplate;
@@ -53,13 +55,13 @@ public class SettlementStateService {
 
     /** ACCEPTED → PROCESSING. true یعنی این فراخواننده برنده است. */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public boolean claim(UUID id) {
-        return repository.claim(id, OffsetDateTime.now(clock)) == 1;
+    public boolean claim(UUID id, int previousAttempt) {
+        return repository.claim(id, previousAttempt, OffsetDateTime.now(clock)) == 1;
     }
 
     /** Claim pending rows atomically so concurrent workers receive disjoint batches. */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public List<UUID> claimPendingBatch(int limit) {
+    public List<Claim> claimPendingBatch(int limit) {
         if (limit < 1) return List.of();
         return jdbcTemplate.query("""
                 WITH picked AS (
@@ -72,19 +74,19 @@ public class SettlementStateService {
                    SET status = ?, processing_started_at = ?, attempt_count = transfer.attempt_count + 1
                   FROM picked
                  WHERE transfer.id = picked.id
-                RETURNING transfer.id
-                """, (rs, rowNum) -> rs.getObject(1, UUID.class),
+                RETURNING transfer.id, transfer.attempt_count
+                """, (rs, rowNum) -> new Claim(rs.getObject(1, UUID.class), rs.getInt(2)),
                 "RTGS", "ACCEPTED", limit, "PROCESSING", OffsetDateTime.now(clock));
     }
 
     /** PROCESSING → SETTLED یا FAILED. false یعنی قبلاً نهایی شده و چیزی نوشته نشد. */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public boolean finalizeTransfer(UUID id, SettlementDecision decision) {
+    public boolean finalizeTransfer(UUID id, int attempt, SettlementDecision decision) {
         String status = decision.outcome() == SettlementDecision.Outcome.SETTLED
                 ? SettlementStatus.SETTLED
                 : SettlementStatus.FAILED;
         int updated = repository.finalizeTransfer(
-                id, status, OffsetDateTime.now(clock),
+                id, attempt, status, OffsetDateTime.now(clock),
                 decision.failureCode(), truncate(decision.failureReason()));
         if (updated != 1) {
             return false;
@@ -96,8 +98,8 @@ public class SettlementStateService {
 
     /** PROCESSING → ACCEPTED برای تلاش بعدی. */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public boolean release(UUID id) {
-        return repository.release(id) == 1;
+    public boolean release(UUID id, int attempt) {
+        return repository.release(id, attempt) == 1;
     }
 
     /** PROCESSINGهای قدیمی‌تر از timeout را به ACCEPTED برمی‌گرداند. */
