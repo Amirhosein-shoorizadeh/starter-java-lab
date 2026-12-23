@@ -1,6 +1,6 @@
 # کارایی — سرویس تسویه (S5 Settlement Gateway)
 
-> این فایل در `docs/performance.md` قرار دارد. بخش ۳ (فرضیه) **پیش از** هر تغییر کد بهینه‌سازی ثبت و بررسی شد.
+> این فایل در `docs/performance.md` قرار دارد. بخش ۳ (فرضیه) **پیش از** هر تغییر کد بهینه‌سازی ثبت و بررسی شد.  
 > عددهای کارایی بک‌اند از `perf/run.sh` با سه اجرا می‌آیند؛ میانه گزارش شده و فایل‌های `perf/results/*.json` در مخزن ذخیره شده‌اند.
 
 ## ۱. الزام و شرایط آزمون
@@ -40,31 +40,31 @@
   - در `EXPLAIN (ANALYZE, BUFFERS)` روی `settlement_transfers` یک `Seq Scan` با حذف حدود ۹۵۰٬۰۰۰ ردیف (`Rows Removed by Filter`) و یک مرحله‌ی `Sort` بالای آن دیده می‌شود.
   - در Profile (حالت Wall-clock / JFR)، انتظار و پردازش پرس‌وجوی Hibernate/PostgreSQL سهم چشمگیری از زمان اجرای درخواست خواهد داشت و در `pg_stat_statements` پرس‌وجوی `SELECT ... FROM settlement_transfers WHERE settled_at >= ...` بیشترین `total_exec_time` را دارد.
 
-لینک Commit فرضیه: `[9c16d9f](https://github.com/Amirhosein-shoorizadeh/starter-java-lab/commit/9c16d9fddf88313783fc6b36152da4647da7e6f2)`
+لینک Commit فرضیه: [`9c16d9f`](https://github.com/Amirhosein-shoorizadeh/starter-java-lab/commit/9c16d9fddf88313783fc6b36152da4647da7e6f2)
 
 ## ۴. شواهد
 
-- Profile (ابزار و حالت: **Java Flight Recorder — JFR Wall-clock**, `settings=profile`, کانتینر با `-Xmx640m`): `docs/perf/profile-before.svg`.
+- Profile (ابزار و حالت: **Java Flight Recorder — JFR Wall-clock**، `settings=profile`، کانتینر با `-Xmx640m`): `docs/perf/profile-before.svg`.
   - مجموع زمان نمونه‌برداری‌شدهٔ رشته‌های HTTP در وضعیت پیش از بهبود: `4046.3 ms` در `41` پشتهٔ یکتا؛ در ستون سمت راست Flame Graph، بلوک `SettlementReportService.generateDailyReport` → `Hibernate / PostgreSQL JDBC` سهم **۱۶.۴٪ (`661.6 ms`)** و سریال‌سازی Jackson و نوشتن سوکت خروجی سهم **۸۲.۲٪ (`3324.6 ms`)** از نمونه‌های درخواست را داشت.
 - `EXPLAIN (ANALYZE, BUFFERS)` مهم‌ترین پرس‌وجو، پیش از تغییر (اجرای سوم از ۳ اجرا):
 
-```
- Gather Merge  (cost=40883.85..45506.97 rows=39624 width=654) (actual time=107.806..168.620 rows=50000 loops=1)
-   Workers Planned: 2
-   Workers Launched: 2
-   Buffers: shared hit=7496 read=16963, temp read=424 written=425
-   ->  Sort  (cost=39883.82..39933.35 rows=19812 width=654) (actual time=105.765..108.894 rows=16667 loops=3)
-         Sort Key: settled_at
-         Sort Method: quicksort  Memory: 3125kB
-         Buffers: shared hit=7496 read=16963, temp read=424 written=425
-         Worker 0:  Sort Method: quicksort  Memory: 2970kB
-         Worker 1:  Sort Method: external merge  Disk: 3392kB
-         ->  Parallel Seq Scan on settlement_transfers  (cost=0.00..32712.33 rows=19812 width=654) (actual time=21.291..88.497 rows=16667 loops=3)
-               Filter: ((settled_at >= '2026-11-19 20:30:00+00'::timestamp with time zone) AND (settled_at < '2026-11-20 20:30:00+00'::timestamp with time zone) AND ((status)::text = ANY ('{SETTLED,SETTLED_CONFIRMED,FAILED,SUCCESS}'::text[])))
-               Rows Removed by Filter: 316667
-               Buffers: shared hit=7422 read=16963
- Planning Time: 0.103 ms
- Execution Time: 171.484 ms
+```text
+Gather Merge  (cost=40883.85..45506.97 rows=39624 width=654) (actual time=107.806..168.620 rows=50000 loops=1)
+  Workers Planned: 2
+  Workers Launched: 2
+  Buffers: shared hit=7496 read=16963, temp read=424 written=425
+  ->  Sort  (cost=39883.82..39933.35 rows=19812 width=654) (actual time=105.765..108.894 rows=16667 loops=3)
+        Sort Key: settled_at
+        Sort Method: quicksort  Memory: 3125kB
+        Buffers: shared hit=7496 read=16963, temp read=424 written=425
+        Worker 0:  Sort Method: quicksort  Memory: 2970kB
+        Worker 1:  Sort Method: external merge  Disk: 3392kB
+        ->  Parallel Seq Scan on settlement_transfers  (cost=0.00..32712.33 rows=19812 width=654) (actual time=21.291..88.497 rows=16667 loops=3)
+              Filter: ((settled_at >= '2026-11-19 20:30:00+00'::timestamp with time zone) AND (settled_at < '2026-11-20 20:30:00+00'::timestamp with time zone) AND ((status)::text = ANY ('{SETTLED,SETTLED_CONFIRMED,FAILED,SUCCESS}'::text[])))
+              Rows Removed by Filter: 316667
+              Buffers: shared hit=7422 read=16963
+Planning Time: 0.103 ms
+Execution Time: 171.484 ms
 ```
 
 - `pg_stat_statements`، پرس‌وجوهای با بیشترین زمان کل:
@@ -77,20 +77,22 @@
 - **فرضیه درست بود؟** بخشی از فرضیه (نبود Index روی `settled_at` و انجام `Parallel Seq Scan` با حذف حدود ۹۵۰٬۰۰۰ ردیف و `External Merge Sort` روی دیسک) دقیقاً تأیید شد؛ علاوه بر آن، شواهد JFR نشان داد که در کنار گلوگاه پرس‌وجو (`16.4%` از زمان نمونه‌برداری‌شده حتی در کش گرم)، انتقال و سریال‌سازی یک‌جای ۵۰٬۰۰۰ ردیف (~۲۰ مگابایت JSON) بخش بزرگی از زمان نوشتن روی سوکت (`SocketWrapperBase.doWrite`) و حافظه JVM را اشباع می‌کند.
 
 ## ۵. بهبود (فقط یکی)
+
 - **تغییر:** افزودن Index ترکیبی `(settled_at, status)` روی جدول `settlement_transfers` در مایگریشن `V6__add_settlement_transfers_settled_at_status_idx.sql` با دستور زیر:
 
-  ```sql
-  CREATE INDEX IF NOT EXISTS idx_settlement_transfers_settled_at_status
-  ON settlement_transfers (settled_at, status);
-  ```
+```sql
+CREATE INDEX IF NOT EXISTS idx_settlement_transfers_settled_at_status
+ON settlement_transfers (settled_at, status);
+```
 
-  نسخه V6 پس از مایگریشن‌های V4 و V5 موجود در شاخه `main` شماره‌گذاری شد تا با مایگریشن‌های هم‌زمانی جلسه ۱۰ تداخل نداشته باشد.
+نسخه V6 پس از مایگریشن‌های V4 و V5 موجود در شاخه `main` شماره‌گذاری شد تا با مایگریشن‌های هم‌زمانی جلسه ۱۰ تداخل نداشته باشد.
 
-  **لینک Pull Request:** [PR #40](https://github.com/Amirhosein-shoorizadeh/starter-java-lab/pull/40)
+**لینک Pull Request:** [PR #40](https://github.com/Amirhosein-shoorizadeh/starter-java-lab/pull/40)
 
 - **چرا این و نه گزینه‌های دیگر:** بدون تغییر قرارداد API گزارش کلی (که S6 و آزمون‌های قرارداد به آن وابسته‌اند)، اسکن کامل یک میلیون ردیفی (`Parallel Seq Scan`) را حذف می‌کند و دسترسی مستقیم به صفحات روز کاری را ممکن می‌سازد.
 
 - **هزینه‌اش:** افزایش اندک فضای دیسک موردنیاز برای Index و سربار جزئی هنگام اجرای `INSERT` و `UPDATE` روی ستون‌های `settled_at` و `status`. این تغییر با نسخه قبلی سرویس کاملاً سازگار است.
+
 ## ۶. پیش و پس (همان اسکریپت، همان داده، همان ماشین)
 
 | متریک (میانه‌ی سه اجرا) | پیش | پس | تغییر |
@@ -109,6 +111,7 @@
 - **تست‌های هم‌زمانی جلسه‌ی ۱۰ و نگهبان CI پس از تغییر:**
   - اجرای کامل آزمون‌های بک‌اند روی PostgreSQL 16 (شامل آزمون‌های هم‌زمانی جلسه ۱۰ و آزمون‌های Cursor pagination) در محیط محلی با `SETTLEMENT_WORKER_ENABLED=false` و `SETTLEMENT_OUTBOX_PUBLISHER_ENABLED=false`: `122` آزمون اجرا، `0` شکست، `4` آزمون قرارداد همسایه `Skipped` ([مشاهده اجرای سبز CI در GitHub Actions](https://github.com/Amirhosein-shoorizadeh/starter-java-lab/actions/runs/51354894849/job/158659745711?pr=40)).
   - شبیه‌سازی Job نگهبان `perf-smoke` روی داده‌ی ۱۰٬۰۰۰ ردیفی `perf/seed-ci.sql` با `k6/smoke.js` (`5 req/s`, `30s`, آستانه `15000 ms`): `151/151 checks` موفق، `0.00%` خطا، `p95 = 20 ms` ([مشاهده اجرای سبز Job perf-smoke](https://github.com/Amirhosein-shoorizadeh/starter-java-lab/actions/runs/51354894849/job/158660910291?pr=40)).
+
 ## ۷. وضعیت الزام
 
 **برآورده شد.** میانه‌ی `p95` در سه اجرای متوالی با `RATE=1 req/s` و ۱٬۰۰۰٬۰۰۰ ردیف (۵۰٬۰۰۰ ردیف در هر روز) به **۶۲۵.۹ میلی‌ثانیه** (`0.00%` خطا، `dropped = 0`) رسید که بسیار کمتر از آستانه الزام **۵۰۰۰ میلی‌ثانیه (۵ ثانیه)** است. گلوگاه بعدی (در صورت نیاز به نرخ درخواست بالاتر) حجم ۲۰ مگابایتی پاسخ JSON برای ۵۰٬۰۰۰ ردیف در هر درخواست است که برای نمای کاربری در فرانت‌اند با صفحه‌بندی Cursor (`GET /api/v1/settlement-reports/transactions?limit=50`) برطرف شد.
