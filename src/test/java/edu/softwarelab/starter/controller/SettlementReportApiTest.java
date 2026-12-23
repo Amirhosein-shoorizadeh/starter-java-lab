@@ -1,7 +1,10 @@
 package edu.softwarelab.starter.controller;
 
+import edu.softwarelab.starter.dto.CursorPageResponse;
 import edu.softwarelab.starter.dto.SettlementDailyReportEvent;
+import edu.softwarelab.starter.dto.SettlementReportItem;
 import edu.softwarelab.starter.dto.SettlementReportSummary;
+import edu.softwarelab.starter.exception.ValidationException;
 import edu.softwarelab.starter.service.SettlementReportService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -14,6 +17,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.Collections;
+import java.util.List;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -68,5 +72,51 @@ class SettlementReportApiTest {
                         .param("date", "invalid-date-format")
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("API 3: دریافت صفحه تراکنش‌ها با صفحه‌بندی Cursor-based (200 OK)")
+    void testGetReportTransactionsPageSuccess() throws Exception {
+        LocalDate date = LocalDate.of(2026, 10, 20);
+        UUID txId = UUID.randomUUID();
+        SettlementReportItem item = new SettlementReportItem(
+                txId,
+                "corr-1",
+                "idemp-1",
+                "IR111111111111111111111111",
+                "IR222222222222222222222222",
+                150_000L,
+                "IRR",
+                "PAYA",
+                "SETTLED",
+                null,
+                OffsetDateTime.now(),
+                OffsetDateTime.now()
+        );
+        CursorPageResponse<SettlementReportItem> page = new CursorPageResponse<>(List.of(item), "next-tok");
+        when(reportService.getDailyReportTransactionsPage(eq(date), eq(50), eq(null))).thenReturn(page);
+
+        mockMvc.perform(get("/api/v1/settlement-reports/transactions")
+                        .param("date", "2026-10-20")
+                        .param("limit", "50")
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].transactionId").value(txId.toString()))
+                .andExpect(jsonPath("$.next_cursor").value("next-tok"));
+    }
+
+    @Test
+    @DisplayName("API 4: ارسال cursor نامعتبر و دریافت خطای 400 Bad Request")
+    void testGetReportTransactionsInvalidCursor() throws Exception {
+        when(reportService.getDailyReportTransactionsPage(any(), eq(50), eq("bad")))
+                .thenThrow(new ValidationException("cursor", "Invalid pagination cursor"));
+
+        mockMvc.perform(get("/api/v1/settlement-reports/transactions")
+                        .param("date", "2026-10-20")
+                        .param("limit", "50")
+                        .param("cursor", "bad")
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
     }
 }

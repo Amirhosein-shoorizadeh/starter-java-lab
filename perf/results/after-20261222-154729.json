@@ -1,0 +1,16 @@
+{
+  "name": "after",
+  "time": "2026-12-22T15:47:29.369Z",
+  "offered_rps": 1,
+  "duration_s": 180,
+  "p50_ms": 549.5,
+  "p95_ms": 625.9,
+  "p99_ms": 734,
+  "max_ms": 1433.4,
+  "throughput_rps": 1,
+  "error_rate": 0,
+  "dropped_iterations": 0,
+  "nfr_p95_ms": 5000,
+  "thresholds_ok": true,
+  "nfr_met": true
+}

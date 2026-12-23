@@ -32,6 +32,38 @@ public interface SettlementTransferRepository extends JpaRepository<SettlementTr
             @Param("statuses") Collection<String> statuses
     );
 
+    @Query("""
+        SELECT t FROM SettlementTransfer t
+        WHERE t.settledAt >= :fromDate
+          AND t.settledAt < :toDate
+          AND t.status IN :statuses
+        ORDER BY t.settledAt ASC, t.id ASC
+    """)
+    List<SettlementTransfer> findFinalizedTransfersPage(
+            @Param("fromDate") OffsetDateTime fromDate,
+            @Param("toDate") OffsetDateTime toDate,
+            @Param("statuses") Collection<String> statuses,
+            Pageable pageable
+    );
+
+    @Query("""
+        SELECT t FROM SettlementTransfer t
+        WHERE t.settledAt >= :fromDate
+          AND t.settledAt < :toDate
+          AND t.status IN :statuses
+          AND (t.settledAt > :cursorSettledAt
+               OR (t.settledAt = :cursorSettledAt AND t.id > :cursorId))
+        ORDER BY t.settledAt ASC, t.id ASC
+    """)
+    List<SettlementTransfer> findFinalizedTransfersAfterCursor(
+            @Param("fromDate") OffsetDateTime fromDate,
+            @Param("toDate") OffsetDateTime toDate,
+            @Param("statuses") Collection<String> statuses,
+            @Param("cursorSettledAt") OffsetDateTime cursorSettledAt,
+            @Param("cursorId") UUID cursorId,
+            Pageable pageable
+    );
+
     /** هم‌شرط با گزارش (settledAt)، تا همان تراکنش‌هایی که در گزارش بوده‌اند تأیید شوند. */
     @Modifying
     @Query("UPDATE SettlementTransfer t SET t.status = :newStatus " +
