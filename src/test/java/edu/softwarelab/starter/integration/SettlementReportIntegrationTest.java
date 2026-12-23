@@ -1,7 +1,9 @@
 package edu.softwarelab.starter.integration;
 
 import edu.softwarelab.starter.PostgresIntegrationTest;
+import edu.softwarelab.starter.dto.CursorPageResponse;
 import edu.softwarelab.starter.dto.SettlementDailyReportEvent;
+import edu.softwarelab.starter.dto.SettlementReportItem;
 import edu.softwarelab.starter.entity.SettlementStatus;
 import edu.softwarelab.starter.entity.SettlementTransfer;
 import edu.softwarelab.starter.repository.SettlementTransferRepository;
@@ -81,5 +83,27 @@ class SettlementReportIntegrationTest extends PostgresIntegrationTest {
 
         assertThat(report.data().summary().totalCount()).isEqualTo(1);
         assertThat(report.data().summary().totalAmount()).isEqualTo(100_000L);
+    }
+
+    @Test
+    @DisplayName("Integration 3: واکشی صفحه‌بندی Cursor-based از دیتابیس واقعی به ترتیب settled_at ASC")
+    void testCursorPaginationFromDatabase() {
+        OffsetDateTime t1 = testDate.atTime(10, 0).atZone(TEHRAN_ZONE).toOffsetDateTime();
+        OffsetDateTime t2 = testDate.atTime(11, 0).atZone(TEHRAN_ZONE).toOffsetDateTime();
+        OffsetDateTime t3 = testDate.atTime(12, 0).atZone(TEHRAN_ZONE).toOffsetDateTime();
+
+        SettlementTransfer oldest = persistTransfer(100_000L, SettlementStatus.SETTLED, t1);
+        SettlementTransfer middle = persistTransfer(200_000L, SettlementStatus.SETTLED, t2);
+        SettlementTransfer newest = persistTransfer(300_000L, SettlementStatus.FAILED, t3);
+
+        CursorPageResponse<SettlementReportItem> page1 = reportService.getDailyReportTransactionsPage(testDate, 2, null);
+        assertThat(page1.items()).extracting(SettlementReportItem::transactionId)
+                .containsExactly(oldest.getId(), middle.getId());
+        assertThat(page1.nextCursor()).isNotNull();
+
+        CursorPageResponse<SettlementReportItem> page2 = reportService.getDailyReportTransactionsPage(testDate, 2, page1.nextCursor());
+        assertThat(page2.items()).extracting(SettlementReportItem::transactionId)
+                .containsExactly(newest.getId());
+        assertThat(page2.nextCursor()).isNull();
     }
 }

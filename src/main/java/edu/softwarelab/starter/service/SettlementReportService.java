@@ -1,11 +1,14 @@
 package edu.softwarelab.starter.service;
 
+import edu.softwarelab.starter.dto.CursorPageResponse;
 import edu.softwarelab.starter.dto.ReportResultEvent;
 import edu.softwarelab.starter.dto.SettlementDailyReportEvent;
 import edu.softwarelab.starter.dto.SettlementReportItem;
 import edu.softwarelab.starter.dto.SettlementReportSummary;
 import edu.softwarelab.starter.entity.SettlementTransfer;
+import edu.softwarelab.starter.exception.ValidationException;
 import edu.softwarelab.starter.repository.SettlementTransferRepository;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -13,6 +16,8 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.time.format.DateTimeParseException;
+import java.util.Base64;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -88,6 +93,58 @@ public class SettlementReportService {
                 "SettlementDailyReport.v1",
                 reportData
         );
+    }
+
+    @Transactional(readOnly = true)
+    public CursorPageResponse<SettlementReportItem> getDailyReportTransactionsPage(
+            LocalDate businessDate,
+            int limit,
+            String cursor
+    ) {
+        int pageSize = Math.max(1, Math.min(limit, 200));
+        OffsetDateTime fromDate = businessDate.atStartOfDay(TEHRAN_ZONE).toOffsetDateTime();
+        OffsetDateTime toDate = businessDate.plusDays(1).atStartOfDay(TEHRAN_ZONE).toOffsetDateTime();
+        PageRequest pageable = PageRequest.of(0, pageSize + 1);
+
+        List<SettlementTransfer> rows;
+        if (cursor == null || cursor.isBlank()) {
+            rows = transferRepository.findFinalizedTransfersPage(
+                    fromDate, toDate, FINALIZED_STATUSES, pageable);
+        } else {
+            OffsetDateTime cursorSettledAt;
+            UUID cursorId;
+            try {
+                String decoded = new String(Base64.getUrlDecoder().decode(cursor), StandardCharsets.UTF_8);
+                String[] parts = decoded.split("\\|", 2);
+                if (parts.length != 2) {
+                    throw new ValidationException("cursor", "Invalid pagination cursor");
+                }
+                cursorSettledAt = OffsetDateTime.parse(parts[0]);
+                cursorId = UUID.fromString(parts[1]);
+            } catch (IllegalArgumentException | DateTimeParseException ex) {
+                throw new ValidationException("cursor", "Invalid pagination cursor");
+            }
+            rows = transferRepository.findFinalizedTransfersAfterCursor(
+                    fromDate, toDate, FINALIZED_STATUSES, cursorSettledAt, cursorId, pageable);
+        }
+
+        boolean hasMore = rows.size() > pageSize;
+        List<SettlementTransfer> pageRows = hasMore ? rows.subList(0, pageSize) : rows;
+        List<SettlementReportItem> items = pageRows.stream()
+                .map(this::mapToReportItem)
+                .toList();
+
+        String nextCursor = null;
+        if (hasMore && !pageRows.isEmpty()) {
+            SettlementTransfer last = pageRows.get(pageRows.size() - 1);
+            if (last.getSettledAt() != null) {
+                String raw = last.getSettledAt().toString() + "|" + last.getId().toString();
+                nextCursor = Base64.getUrlEncoder().withoutPadding()
+                        .encodeToString(raw.getBytes(StandardCharsets.UTF_8));
+            }
+        }
+
+        return new CursorPageResponse<>(items, nextCursor);
     }
 
 

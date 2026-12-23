@@ -1,9 +1,12 @@
-import { useState, useEffect, useCallback } from 'react';
+import { Suspense, lazy, useState, useEffect, useCallback } from 'react';
 import { api } from './api/client';
 import type { components } from './api/schema';
-import ClearingInstructionForm from './components/ClearingInstructionForm';
+import { useCursorList } from './hooks/useCursorList';
+
+const ClearingInstructionForm = lazy(() => import('./components/ClearingInstructionForm'));
 
 type SettlementReportData = components['schemas']['SettlementReportData'];
+type SettlementReportItem = components['schemas']['SettlementReportItem'];
 
 interface ProblemDetails {
   type?: string;
@@ -28,46 +31,68 @@ export default function App() {
   const [reportData, setReportData] = useState<SettlementReportData | null>(null);
   const [loadingReport, setLoadingReport] = useState<boolean>(false);
   const [reportError, setReportError] = useState<string | null>(null);
+  const [showInstructionForm, setShowInstructionForm] = useState<boolean>(false);
+
+  const {
+    items: pagedTransactions,
+    loadMore,
+    reload: reloadTransactions,
+    hasMore,
+    loading: loadingTransactions,
+    error: transactionsError,
+  } = useCursorList<SettlementReportItem>(
+    `/api/v1/settlement-reports/transactions?date=${encodeURIComponent(reportDate)}`,
+    50
+  );
 
   const checkStatus = useCallback(async () => {
     setLoadingHealth(true);
     setErrorDetails(null);
 
-    try {
-      const { data } = await api.GET('/health');
-      if (data && data.status) {
-        setHealthStatus(data.status.toUpperCase());
-      } else {
-        setHealthStatus('DOWN');
-      }
-    } catch {
-      setHealthStatus('UNREACHABLE');
-    }
-
-    try {
-      const resReady = await fetch('/ready', {
+    const [healthResult, readyResult] = await Promise.allSettled([
+      api.GET('/health'),
+      fetch('/ready', {
         headers: {
           'X-Correlation-ID': crypto.randomUUID(),
         },
-      });
+      }),
+    ]);
 
-      if (resReady.ok) {
-        const data = await resReady.json();
-        setDbStatus(data.database || 'UP');
-      } else {
+    if (healthResult.status === 'fulfilled' && healthResult.value.data?.status) {
+      setHealthStatus(healthResult.value.data.status.toUpperCase());
+    } else if (healthResult.status === 'fulfilled') {
+      setHealthStatus('DOWN');
+    } else {
+      setHealthStatus('UNREACHABLE');
+    }
+
+    if (readyResult.status === 'fulfilled') {
+      try {
+        const resReady = readyResult.value;
+        if (resReady.ok) {
+          const data = await resReady.json();
+          setDbStatus(data.database || 'UP');
+        } else {
+          setDbStatus('DOWN');
+          const errJson: ProblemDetails = await resReady.json();
+          setErrorDetails(errJson);
+        }
+      } catch {
         setDbStatus('DOWN');
-        const errJson: ProblemDetails = await resReady.json();
-        setErrorDetails(errJson);
+        setErrorDetails({
+          title: 'خطای شبکه',
+          detail: 'عدم برقراری ارتباط با سرویس یا پایگاه‌داده.',
+        });
       }
-    } catch {
+    } else {
       setDbStatus('DOWN');
       setErrorDetails({
         title: 'خطای شبکه',
         detail: 'عدم برقراری ارتباط با سرویس یا پایگاه‌داده.',
       });
-    } finally {
-      setLoadingHealth(false);
     }
+
+    setLoadingHealth(false);
   }, []);
 
   const fetchSettlementReport = useCallback(async () => {
@@ -108,7 +133,22 @@ export default function App() {
 
   return (
     <div style={containerStyle}>
-      <ClearingInstructionForm />
+      <div style={{ marginBottom: '18px' }}>
+        <button
+          type="button"
+          onClick={() => setShowInstructionForm((prev) => !prev)}
+          style={{ ...buttonStyle, marginTop: 0, width: 'auto', padding: '8px 16px' }}
+        >
+          {showInstructionForm ? 'بستن فرم ثبت دستور تسویه' : 'ثبت دستور تسویه جدید'}
+        </button>
+        {showInstructionForm && (
+          <div style={{ marginTop: '12px' }}>
+            <Suspense fallback={<div style={{ fontSize: '13px', color: '#64748b' }}>در حال بارگذاری فرم ثبت دستور...</div>}>
+              <ClearingInstructionForm />
+            </Suspense>
+          </div>
+        )}
+      </div>
       <header style={{ textAlign: 'center', marginBottom: '28px' }}>
         <h2 style={{ margin: '0 0 6px 0', color: '#0f172a' }}>داشبورد سامانه تسویه (S5)</h2>
         <span style={{ fontSize: '13px', color: '#64748b' }}>پایش وضعیت سرویس و گزارش تسویه روزانه</span>
@@ -159,7 +199,10 @@ export default function App() {
             style={inputStyle}
           />
           <button
-            onClick={fetchSettlementReport}
+            onClick={() => {
+              void fetchSettlementReport();
+              reloadTransactions();
+            }}
             disabled={loadingReport || !reportDate}
             style={{ ...buttonStyle, marginTop: 0, width: 'auto', padding: '8px 18px' }}
           >
@@ -203,7 +246,12 @@ export default function App() {
             </div>
 
             <h4 style={{ margin: '18px 0 10px 0', fontSize: '15px' }}>ریز تراکنش‌های تسویه</h4>
-            {reportData.transactions.length === 0 ? (
+            {transactionsError && (
+              <div style={{ ...errorCardStyle, margin: '12px 0' }}>
+                <span style={{ fontSize: '13px', color: '#b91c1c' }}>{transactionsError}</span>
+              </div>
+            )}
+            {pagedTransactions.length === 0 && !loadingTransactions ? (
               <div style={{ textAlign: 'center', color: '#94a3b8', padding: '16px' }}>
                 هیچ تراکنشی برای این تاریخ ثبت نشده است.
               </div>
@@ -220,7 +268,7 @@ export default function App() {
                     </tr>
                   </thead>
                   <tbody>
-                    {reportData.transactions.map((tx) => (
+                    {pagedTransactions.map((tx) => (
                       <tr key={tx.transactionId} style={{ borderBottom: '1px solid #f1f5f9' }}>
                         <td style={tdStyle}>
                           <span title={tx.transactionId}>{tx.transactionId.substring(0, 8)}...</span>
@@ -241,6 +289,15 @@ export default function App() {
                     ))}
                   </tbody>
                 </table>
+                {hasMore && (
+                  <button
+                    onClick={loadMore}
+                    disabled={loadingTransactions}
+                    style={{ ...buttonStyle, marginTop: '12px' }}
+                  >
+                    {loadingTransactions ? 'در حال بارگذاری...' : 'بیشتر'}
+                  </button>
+                )}
               </div>
             )}
           </div>
