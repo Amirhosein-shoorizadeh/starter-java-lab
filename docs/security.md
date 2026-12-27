@@ -1,0 +1,41 @@
+# امنیت سرویس تسویه (S5)
+
+## ۱. خروجی gitleaks
+
+| زمان | تعداد یافته | توضیح |
+|---|---|---|
+| پیش از این تمرین | 0 | gitleaks 8.21.2 روی کل تاریخچه |
+| بعد از این تمرین | 0 | دوباره در Job `secrets` بررسی می‌شود |
+
+## ۲. Secretهای عوض‌شده
+
+Secret واقعی در تاریخچه پیدا نشد. رمز پیش‌فرض توسعه در `application.properties` حذف شد (gitleaks آن را گزارش نکرده بود). رمز Staging از `SETTLEMENT_DB_PASSWORD` می‌آید؛ رمز `ci.yml` فقط برای پایگاه‌داده‌ی موقت CI است.
+
+## ۳. اسکن وابستگی
+
+| بسته | نسخه‌ی قبلی | نسخه‌ی تازه | شناسه‌ها |
+|---|---|---|---|
+| vite | 8.3.x | طبق `package-lock.json` | GHSA-p4f5-76q4-ffq7 |
+| ws | 8.x | طبق `package-lock.json` | GHSA-37g9-w4hg-h9qr |
+| jest، babel-jest، ts-jest، jest-environment-jsdom | 29/30 | حذف شد (بی‌استفاده؛ تست‌ها با Vitest) | GHSA-wp8c-jm64-5g84 و زنجیره‌ی glob |
+| spring-boot-starter-parent | 3.3.5 | 3.5.16 | نتیجه‌ی Job `dependencies` را اینجا بنویسید |
+
+فرانت‌اند: `npm audit` پیش از تغییر 2 بحرانی و 5 بالا، پس از تغییر 0 (۲۶ دسامبر ۲۰۲۶).
+
+## ۴. موارد نادیده‌گرفته
+
+فعلاً هیچ.
+
+## ۵. کلیدهای مشترک
+
+| نام در `.env.example` مخزن `labbank-platform` | صداکننده | مقصد | مقصد چه نگه می‌دارد |
+|---|---|---|---|
+| `S3_TO_S5_CLEARING_KEY` | S3 | S5 | هش |
+| `OPERATOR_TO_S5_REPORT_KEY` | اپراتور | S5 | هش |
+| `S5_TO_S3_WEBHOOK_SECRET` | S5 | S3 | کلید (برای HMAC لازم است) |
+
+## ۶. لاگ و سرآیندها
+
+- دستور بررسی لاگ: `docker compose logs service | grep -iE "password|bearer|eyJ"` ؛ نتیجه: **(پس از اجرا بنویسید)**
+- خروجی `curl -sI http://localhost:3001/ | grep -iE "content-security|x-content-type|referrer-policy"`: **(پس از اجرا بنویسید)**
+- CORS: خاموش، چون فرانت‌اند از Reverse Proxy استفاده می‌کند.
