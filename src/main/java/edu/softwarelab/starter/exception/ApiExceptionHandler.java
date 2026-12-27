@@ -9,6 +9,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.sql.SQLException;
 
@@ -43,6 +44,12 @@ public class ApiExceptionHandler {
                 ? "Required header is missing: " + missing.getHeaderName()
                 : "Request body is not valid JSON";
         return problem(HttpStatus.BAD_REQUEST, "Invalid request", detail, "VALIDATION_FAILED");
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ProblemDetail> typeMismatch(MethodArgumentTypeMismatchException exception) {
+        return problem(HttpStatus.BAD_REQUEST, "Invalid request",
+                "Invalid value for parameter: " + exception.getName(), "VALIDATION_FAILED");
     }
 
     @ExceptionHandler(DataAccessException.class)

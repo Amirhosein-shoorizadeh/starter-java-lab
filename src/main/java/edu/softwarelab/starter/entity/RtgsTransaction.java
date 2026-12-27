@@ -3,11 +3,29 @@ package edu.softwarelab.starter.entity;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.PostLoad;
+import jakarta.persistence.PostPersist;
+import jakarta.persistence.Transient;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import org.springframework.data.domain.Persistable;
 import java.math.BigDecimal;
 
 @Entity
 @Table(name = "rtgs_transactions")
-public class RtgsTransaction {
+public class RtgsTransaction implements Persistable<String> {
+
+    /** save() روی شیء تازه INSERT می‌کند، پس transactionId تکراری خطای یکتایی (409) می‌دهد. */
+    @Transient
+    private boolean isNew = true;
+
+    @Override
+    @JsonIgnore
+    public boolean isNew() { return isNew; }
+
+    @PostLoad
+    @PostPersist
+    void markStored() { isNew = false; }
+
 
     @Id
     private String id;

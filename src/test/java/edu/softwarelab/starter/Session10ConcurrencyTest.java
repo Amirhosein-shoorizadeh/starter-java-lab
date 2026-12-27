@@ -27,6 +27,7 @@ import static org.mockito.Mockito.*;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @TestPropertySource(properties = {
         "settlement.worker.enabled=false",
+        "security.keys.s3-clearing=test-only-s3",
         "settlement.outbox.publisher-enabled=false",
         "spring.datasource.hikari.maximum-pool-size=30"
 })
@@ -59,9 +60,10 @@ class Session10ConcurrencyTest extends PostgresIntegrationTest {
         UUID transferId = UUID.randomUUID();
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.setBearerAuth("test-only-s3");
         headers.set("Idempotency-Key", "s10-test-original-" + transferId);
         Map<String, Object> body = new HashMap<>(Map.of("transfer_id", transferId.toString(),
-                "dest_iban", "IR123456789012345678901234", "amount", 1000, "currency", "IRR"));
+                "dest_iban", "IR860120000000000000000003", "amount", 1000, "currency", "IRR"));
         String url = "http://localhost:" + port + "/api/v1/clearing-instructions";
         assertThat(http.postForEntity(url, new HttpEntity<>(body, headers), Map.class).getStatusCode())
                 .isEqualTo(HttpStatus.ACCEPTED);
@@ -79,6 +81,7 @@ class Session10ConcurrencyTest extends PostgresIntegrationTest {
         UUID transferId = UUID.randomUUID();
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.setBearerAuth("test-only-s3");
         headers.set("Idempotency-Key", "s10-test-invalid-" + transferId);
         Map<String, Object> body = Map.of("transfer_id", transferId.toString(), "dest_iban", "1111565656", "amount", 1000, "currency", "IRR");
 
@@ -100,8 +103,9 @@ class Session10ConcurrencyTest extends PostgresIntegrationTest {
                 barrier.await(10, TimeUnit.SECONDS);
                 HttpHeaders headers = new HttpHeaders();
                 headers.setContentType(MediaType.APPLICATION_JSON);
+                headers.setBearerAuth("test-only-s3");
                 headers.set("Idempotency-Key", "s10-test-http-" + UUID.randomUUID());
-                Map<String, Object> body = Map.of("transfer_id", transferId.toString(), "dest_iban", "IR123456789012345678901234", "amount", 1000, "currency", "IRR");
+                Map<String, Object> body = Map.of("transfer_id", transferId.toString(), "dest_iban", "IR860120000000000000000003", "amount", 1000, "currency", "IRR");
                 return http.exchange("http://localhost:" + port + "/api/v1/clearing-instructions", HttpMethod.POST,
                         new HttpEntity<>(body, headers), Map.class);
             })).toList();
@@ -127,8 +131,9 @@ class Session10ConcurrencyTest extends PostgresIntegrationTest {
                 barrier.await(10, TimeUnit.SECONDS);
                 HttpHeaders headers = new HttpHeaders();
                 headers.setContentType(MediaType.APPLICATION_JSON);
+                headers.setBearerAuth("test-only-s3");
                 headers.set("Idempotency-Key", "s10-test-same-key-" + transferId);
-                Map<String, Object> body = Map.of("transfer_id", transferId.toString(), "dest_iban", "IR123456789012345678901234", "amount", 1000, "currency", "IRR");
+                Map<String, Object> body = Map.of("transfer_id", transferId.toString(), "dest_iban", "IR860120000000000000000003", "amount", 1000, "currency", "IRR");
                 return http.exchange("http://localhost:" + port + "/api/v1/clearing-instructions", HttpMethod.POST,
                         new HttpEntity<>(body, headers), Map.class);
             })).toList();
@@ -153,7 +158,7 @@ class Session10ConcurrencyTest extends PostgresIntegrationTest {
                     INSERT INTO settlement_transfers
                     (id, idempotency_key, correlation_id, destination_iban, amount, currency, settlement_type, status)
                     VALUES (?, ?, ?, ?, ?, 'IRR', 'RTGS', 'ACCEPTED')
-                    """, id, "s10-test-batch-" + id, id.toString(), "IR123456789012345678901234", 1000L);
+                    """, id, "s10-test-batch-" + id, id.toString(), "IR860120000000000000000003", 1000L);
         }
         CyclicBarrier barrier = new CyclicBarrier(2);
         ExecutorService pool = Executors.newFixedThreadPool(2);
