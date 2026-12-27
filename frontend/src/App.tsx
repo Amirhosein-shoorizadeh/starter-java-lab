@@ -31,6 +31,9 @@ export default function App() {
   const [reportData, setReportData] = useState<SettlementReportData | null>(null);
   const [loadingReport, setLoadingReport] = useState<boolean>(false);
   const [reportError, setReportError] = useState<string | null>(null);
+  // کلید اپراتور فقط در حافظه‌ی React می‌ماند (نه Storage و نه URL)
+  const [keyInput, setKeyInput] = useState('');
+  const [operatorKey, setOperatorKey] = useState('');
   const [showInstructionForm, setShowInstructionForm] = useState<boolean>(false);
 
   const {
@@ -42,7 +45,8 @@ export default function App() {
     error: transactionsError,
   } = useCursorList<SettlementReportItem>(
     `/api/v1/settlement-reports/transactions?date=${encodeURIComponent(reportDate)}`,
-    50
+    50,
+    operatorKey || undefined
   );
 
   const checkStatus = useCallback(async () => {
@@ -101,6 +105,7 @@ export default function App() {
 
     try {
       const { data, error } = await api.GET('/settlement-reports', {
+        headers: operatorKey ? { Authorization: `Bearer ${operatorKey}` } : undefined,
         params: {
           query: {
             date: reportDate,
@@ -120,7 +125,7 @@ export default function App() {
     } finally {
       setLoadingReport(false);
     }
-  }, [reportDate]);
+  }, [reportDate, operatorKey]);
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
@@ -190,7 +195,16 @@ export default function App() {
       <div style={{ ...cardStyle, marginTop: '24px' }}>
         <h3 style={sectionTitleStyle}>گزارش تسویه روزانه (Settlement Daily Report)</h3>
         
-        <div style={{ display: 'flex', gap: '10px', alignItems: 'center', marginBottom: '18px' }}>
+        <div style={{ display: 'flex', gap: '10px', alignItems: 'center', marginBottom: '18px', flexWrap: 'wrap' }}>
+          <label style={{ fontSize: '14px', fontWeight: 'bold' }}>کلید اپراتور:
+            <input
+              type="password"
+              autoComplete="off"
+              value={keyInput}
+              onChange={(e) => setKeyInput(e.target.value)}
+              style={inputStyle}
+            />
+          </label>
           <label style={{ fontSize: '14px', fontWeight: 'bold' }}>تاریخ کاری:</label>
           <input
             type="date"
@@ -200,6 +214,11 @@ export default function App() {
           />
           <button
             onClick={() => {
+              // با تغییر کلید، گزارش و ریز تراکنش‌ها خودکار دوباره خوانده می‌شوند
+              if (keyInput !== operatorKey) {
+                setOperatorKey(keyInput);
+                return;
+              }
               void fetchSettlementReport();
               reloadTransactions();
             }}
