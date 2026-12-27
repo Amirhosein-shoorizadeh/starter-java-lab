@@ -34,7 +34,7 @@ public class RtgsControllerTest {
         mockMvc.perform(post("/api/v1/rtgs/process")
                         .header("Authorization", "Bearer test-only-s3")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(validPayload))
+                        .content(validPayload.replace("tx-2001", "tx-" + java.util.UUID.randomUUID())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("COMPLETED"));
     }
@@ -56,7 +56,7 @@ public class RtgsControllerTest {
         mockMvc.perform(post("/api/v1/rtgs/process")
                         .header("Authorization", "Bearer test-only-s3")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(invalidPayload))
+                        .content(invalidPayload.replace("tx-2002", "tx-" + java.util.UUID.randomUUID())))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value("FAILED"))
                 .andExpect(jsonPath("$.failureReason").isNotEmpty());

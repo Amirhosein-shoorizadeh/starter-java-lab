@@ -1,6 +1,7 @@
 package edu.softwarelab.starter.security;
 
 import edu.softwarelab.starter.PostgresIntegrationTest;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -35,6 +36,12 @@ class SecurityAttackTest extends PostgresIntegrationTest {
 
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
+
+    // دستورهای ACCEPTED نباید برای آزمون‌های دیگر (مثل worker جلسه ۱۰) باقی بمانند
+    @AfterEach
+    void cleanUp() {
+        jdbc.update("DELETE FROM settlement_transfers WHERE idempotency_key LIKE 'atk-%'");
+    }
 
     @Test
     void noKey_401_nothingStored() throws Exception {
