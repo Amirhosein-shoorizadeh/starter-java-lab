@@ -63,7 +63,7 @@ class WebhookSignatureTest {
 
     @Test
     void sharedTestVector() {
-        byte[] secret = "9f2c4be1a07d3e58c6b1f40a2e9d7c35b8a61f0e4d2c9b7a5e3f1d0c8b6a4e2f"
+        byte[] secret = "9f2c4be1a07d3e58c6b1f40a2e9d7c35b8a61f0e4d2c9b7a5e3f1d0c8b6a4e2f" // gitleaks:allow
                 .getBytes(StandardCharsets.UTF_8);
         byte[] body = ("{\"message_id\":\"21d29d58-73ba-4fbe-bb6d-17ed19565c71\",\"outcome\":\"APPLIED\","
                 + "\"data\":{\"status\":\"SETTLED\",\"amount\":2500000}}").getBytes(StandardCharsets.UTF_8);
