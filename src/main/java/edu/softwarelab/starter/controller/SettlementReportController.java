@@ -3,6 +3,7 @@ package edu.softwarelab.starter.controller;
 import edu.softwarelab.starter.dto.CursorPageResponse;
 import edu.softwarelab.starter.dto.SettlementDailyReportEvent;
 import edu.softwarelab.starter.dto.SettlementReportItem;
+import edu.softwarelab.starter.exception.ValidationException;
 import edu.softwarelab.starter.service.SettlementReportService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -58,6 +59,9 @@ public class SettlementReportController {
             @RequestParam(name = "limit", defaultValue = "50") int limit,
             @RequestParam(name = "cursor", required = false) String cursor
     ) {
+        if (limit < 1 || limit > 200) {
+            throw new ValidationException("limit", "limit must be between 1 and 200");
+        }
         LocalDate targetDate = (date != null) ? date : LocalDate.now().minusDays(1);
         return ResponseEntity.ok(
                 reportService.getDailyReportTransactionsPage(targetDate, limit, cursor)

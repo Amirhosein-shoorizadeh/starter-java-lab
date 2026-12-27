@@ -8,6 +8,7 @@ export default function ClearingInstructionForm() {
   const [idempotencyKey] = useState(() => crypto.randomUUID());
   const [iban, setIban] = useState('');
   const [amount, setAmount] = useState('');
+  const [serviceKey, setServiceKey] = useState('');
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
   const [message, setMessage] = useState('');
@@ -32,17 +33,18 @@ export default function ClearingInstructionForm() {
     inFlight.current = true;
     setBusy(true);
     setMessage('');
+    const auth: Record<string, string> = serviceKey ? { Authorization: `Bearer ${serviceKey}` } : {};
     try {
       const response = await fetch('/api/v1/clearing-instructions', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey, ...auth },
         body: JSON.stringify({ transfer_id: transferId, dest_iban: normalizedIban, amount: Number(amount), currency: 'IRR' }),
       });
       if (response.status === 202) {
         const accepted = await response.json() as Instruction;
         let latest = accepted;
         try {
-          const current = await fetch(`/api/v1/clearing-instructions/${transferId}`);
+          const current = await fetch(`/api/v1/clearing-instructions/${transferId}`, { headers: auth });
           if (current.ok) latest = await current.json() as Instruction;
         } catch {
           // The accepted response remains useful if the status refresh is temporarily unavailable.
@@ -54,7 +56,7 @@ export default function ClearingInstructionForm() {
         const detail = problem.detail || problem.title || 'این دستور با درخواست دیگری تداخل دارد.';
         let refreshed = false;
         try {
-          const current = await fetch(`/api/v1/clearing-instructions/${transferId}`);
+          const current = await fetch(`/api/v1/clearing-instructions/${transferId}`, { headers: auth });
           if (current.ok) {
             setInstruction(await current.json() as Instruction);
             refreshed = true;
@@ -88,6 +90,9 @@ export default function ClearingInstructionForm() {
         </label>
         <label>مبلغ (ریال)
           <input required min="1" type="number" value={amount} onChange={(event) => setAmount(event.target.value)} />
+        </label>
+        <label>کلید سرویس (فقط برای آزمون محلی)
+          <input type="password" autoComplete="off" value={serviceKey} onChange={(event) => setServiceKey(event.target.value)} />
         </label>
         <button type="submit" disabled={busy}>{busy ? 'در حال ثبت…' : 'ثبت دستور'}</button>
       </form>

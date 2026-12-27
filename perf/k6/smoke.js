@@ -10,6 +10,7 @@ import { SharedArray } from 'k6/data';
 const BASE_URL = __ENV.BASE_URL || 'http://localhost:8080/api/v1';
 const PATH_TEMPLATE = __ENV.PATH_TEMPLATE || '/health';
 const P95_MS = Number(__ENV.P95_MS || 500);
+const TOKEN = __ENV.TOKEN || '';
 const ids = new SharedArray('ids', () =>
   open(`../${__ENV.IDS || 'data/ids-ci.txt'}`).split(/\r?\n/).map((s) => s.trim()).filter(Boolean));
 
@@ -27,6 +28,9 @@ export const options = {
 
 export default function () {
   const id = ids[Math.floor(Math.random() * ids.length)];
-  const res = http.get(BASE_URL + PATH_TEMPLATE.replace('{id}', id), { tags: { name: `GET ${PATH_TEMPLATE}` } });
+  const res = http.get(BASE_URL + PATH_TEMPLATE.replace('{id}', id), {
+    headers: TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {},
+    tags: { name: `GET ${PATH_TEMPLATE}` },
+  });
   check(res, { 'status is 200': (r) => r.status === 200 });
 }

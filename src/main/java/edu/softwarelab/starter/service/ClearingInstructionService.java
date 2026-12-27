@@ -6,6 +6,7 @@ import edu.softwarelab.starter.entity.SettlementTransfer;
 import edu.softwarelab.starter.exception.ConflictException;
 import edu.softwarelab.starter.exception.ValidationException;
 import edu.softwarelab.starter.repository.SettlementTransferRepository;
+import edu.softwarelab.starter.validation.Iban;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -16,13 +17,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.sql.SQLException;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
-import java.util.regex.Pattern;
 
 /** PostgreSQL-backed, cross-instance acceptance for S5 clearing instructions. */
 @Service
 public class ClearingInstructionService {
-
-    private static final Pattern IR_IBAN = Pattern.compile("^IR\\d{24}$");
 
     private final JdbcTemplate jdbc;
     private final SettlementTransferRepository transfers;
@@ -106,7 +104,7 @@ public class ClearingInstructionService {
         if (key == null || key.isBlank() || key.length() > 255) {
             throw new ValidationException("Idempotency-Key", "Idempotency-Key is required and must be at most 255 characters");
         }
-        if (request.destinationIban() == null || !IR_IBAN.matcher(request.destinationIban()).matches()) {
+        if (!Iban.isValid(request.destinationIban())) {
             throw new ValidationException("dest_iban", "شماره شبای مقصد باید با IR شروع شود و پس از آن ۲۴ رقم داشته باشد.");
         }
         if (request.amount() == null || request.amount() <= 0) {

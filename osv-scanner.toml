@@ -1,0 +1,50 @@
+[[IgnoredVulns]]
+id = "GHSA-qrf8-rpgm-gx6r"
+ignoreUntil = 2027-01-31
+reason = "No free fix on Boot 3.5; needs Boot 4 migration. No Spring Security, EndpointRequest or PathRequest matchers are used."
+
+[[IgnoredVulns]]
+id = "GHSA-pc63-qcmh-9cmg"
+ignoreUntil = 2027-01-31
+reason = "No free fix on Spring Framework 6.2; needs Boot 4 migration. The service is a JSON REST API: no XsltView, SSE or view rendering."
+
+[[IgnoredVulns]]
+id = "GHSA-j9f9-w8pj-32f8"
+ignoreUntil = 2027-01-31
+reason = "No free fix on Spring Framework 6.2; needs Boot 4 migration. The service is a JSON REST API: no XsltView, SSE or view rendering."
+
+[[IgnoredVulns]]
+id = "GHSA-cqhh-73qg-8434"
+ignoreUntil = 2027-01-31
+reason = "No fixed 6.2 release known on 2026-12-27; needs Boot 4 migration. Accepted until then."
+
+[[IgnoredVulns]]
+id = "GHSA-96vf-qc2m-7q49"
+ignoreUntil = 2027-01-31
+reason = "No fixed 6.2 release known on 2026-12-27; needs Boot 4 migration. Accepted until then."
+
+[[IgnoredVulns]]
+id = "GHSA-53cv-4frm-9p27"
+ignoreUntil = 2027-01-31
+reason = "No fixed 6.2 release known on 2026-12-27; needs Boot 4 migration. Accepted until then."
+
+[[IgnoredVulns]]
+id = "GHSA-549f-4rpc-3rw9"
+ignoreUntil = 2027-01-31
+reason = "No fixed 6.2 release known on 2026-12-27; needs Boot 4 migration. Accepted until then."
+
+[[IgnoredVulns]]
+id = "GHSA-7xcv-9qfj-9q57"
+ignoreUntil = 2027-01-31
+reason = "Fixed only in kafka-clients 4.2.2 (major upgrade). The client talks only to the internal broker."
+
+[[IgnoredVulns]]
+id = "GHSA-ppj6-m59w-vr92"
+ignoreUntil = 2027-01-31
+reason = "Fixed only in kafka-clients 4.2.2 (major upgrade). The client talks only to the internal broker."
+
+[[IgnoredVulns]]
+id = "GHSA-qv9r-c865-cp47"
+ignoreUntil = 2027-01-31
+reason = "log4j-api is only the Spring logging bridge; Logback is used. Upgrade with the Boot 4 migration."
+

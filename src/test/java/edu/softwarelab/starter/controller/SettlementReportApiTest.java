@@ -27,6 +27,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @WebMvcTest(SettlementReportController.class)
+@org.springframework.test.context.TestPropertySource(properties = "security.keys.operator-report=test-only-operator")
 class SettlementReportApiTest {
 
     @Autowired
@@ -55,7 +56,7 @@ class SettlementReportApiTest {
 
         when(reportService.generateDailyReport(eq(date), any(), any())).thenReturn(mockEvent);
 
-        mockMvc.perform(get("/api/v1/settlement-reports")
+        mockMvc.perform(get("/api/v1/settlement-reports").header("Authorization", "Bearer test-only-operator")
                         .param("date", "2026-10-20")
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
@@ -68,7 +69,7 @@ class SettlementReportApiTest {
     @Test
     @DisplayName("API 2: ارسال تاریخ نامعتبر و دریافت خطای اعتبارسنجی (400 Bad Request)")
     void testGetReportInvalidDate() throws Exception {
-        mockMvc.perform(get("/api/v1/settlement-reports")
+        mockMvc.perform(get("/api/v1/settlement-reports").header("Authorization", "Bearer test-only-operator")
                         .param("date", "invalid-date-format")
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isBadRequest());
@@ -96,7 +97,7 @@ class SettlementReportApiTest {
         CursorPageResponse<SettlementReportItem> page = new CursorPageResponse<>(List.of(item), "next-tok");
         when(reportService.getDailyReportTransactionsPage(eq(date), eq(50), eq(null))).thenReturn(page);
 
-        mockMvc.perform(get("/api/v1/settlement-reports/transactions")
+        mockMvc.perform(get("/api/v1/settlement-reports/transactions").header("Authorization", "Bearer test-only-operator")
                         .param("date", "2026-10-20")
                         .param("limit", "50")
                         .accept(MediaType.APPLICATION_JSON))
@@ -111,7 +112,7 @@ class SettlementReportApiTest {
         when(reportService.getDailyReportTransactionsPage(any(), eq(50), eq("bad")))
                 .thenThrow(new ValidationException("cursor", "Invalid pagination cursor"));
 
-        mockMvc.perform(get("/api/v1/settlement-reports/transactions")
+        mockMvc.perform(get("/api/v1/settlement-reports/transactions").header("Authorization", "Bearer test-only-operator")
                         .param("date", "2026-10-20")
                         .param("limit", "50")
                         .param("cursor", "bad")

@@ -106,6 +106,10 @@ jobs:
           cp .env.example .env
           sed -i 's/DB_PASSWORD=change_me/DB_PASSWORD=secret_s5_pass/' .env
           echo "KAFKA_LISTENERS_AUTO_STARTUP=false" >> .env
+          KEY="$(openssl rand -hex 32)"
+          echo "::add-mask::$KEY"
+          echo "OPERATOR_TO_S5_REPORT_KEY=$KEY" >> .env
+          echo "PERF_TOKEN=$KEY" >> "$GITHUB_ENV"
 
       - name: Start service and database
         run: docker compose -f docker-compose.yml up -d --build --wait service postgres
@@ -121,6 +125,7 @@ jobs:
             -e "PATH_TEMPLATE=/settlement-reports?date={id}" \
             -e IDS=data/dates-ci.txt \
             -e P95_MS=15000 \
+            -e "TOKEN=$PERF_TOKEN" \
             k6/smoke.js
 
       - name: Logs on failure

@@ -17,6 +17,10 @@ services:
       KAFKA_LISTENERS_AUTO_STARTUP: ${KAFKA_LISTENERS_AUTO_STARTUP:-true}
       KAFKA_S3_BOOTSTRAP_SERVERS: kafka:19092
       KAFKA_S6_BOOTSTRAP_SERVERS: kafka:19092
+      S3_TO_S5_CLEARING_KEY: ${S3_TO_S5_CLEARING_KEY:-}
+      OPERATOR_TO_S5_REPORT_KEY: ${OPERATOR_TO_S5_REPORT_KEY:-}
+      S3_WEBHOOK_URL: ${S3_WEBHOOK_URL:-}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O- http://127.0.0.1:8085/health || exit 1"]
       interval: 10s
@@ -43,6 +47,10 @@ services:
       KAFKA_LISTENERS_AUTO_STARTUP: ${KAFKA_LISTENERS_AUTO_STARTUP:-true}
       KAFKA_S3_BOOTSTRAP_SERVERS: kafka:19092
       KAFKA_S6_BOOTSTRAP_SERVERS: kafka:19092
+      S3_TO_S5_CLEARING_KEY: ${S3_TO_S5_CLEARING_KEY:-}
+      OPERATOR_TO_S5_REPORT_KEY: ${OPERATOR_TO_S5_REPORT_KEY:-}
+      S3_WEBHOOK_URL: ${S3_WEBHOOK_URL:-}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
     healthcheck:
       test: [ "CMD-SHELL", "wget -q -O- http://127.0.0.1:8085/health || exit 1" ]
       interval: 10s
