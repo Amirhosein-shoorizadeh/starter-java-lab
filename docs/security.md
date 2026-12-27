@@ -44,6 +44,6 @@ Secret واقعی در تاریخچه پیدا نشد. رمز پیش‌فرض ت
 
 ## ۷. به‌روزرسانی و موارد نادیده‌گرفته‌ی Java (۲۷ دسامبر ۲۰۲۶)
 
-به‌روز شد: Tomcat 10.1.61، Jackson 2.21.7، PostgreSQL JDBC 42.7.12، commons-lang3 3.18.0، snappy-java 1.1.10.9، lz4-java 1.11.1، commons-compress 1.27.1.
+به‌روز شد: Tomcat 10.1.62، Jackson 2.21.7، PostgreSQL JDBC 42.7.12، commons-lang3 3.18.0، snappy-java 1.1.10.9، lz4-java 1.11.4، commons-compress 1.27.1.
 
 نادیده گرفته شد (شناسه و دلیل هر کدام در `osv-scanner.toml`، تا ۳۱ ژانویه ۲۰۲۷): Spring Boot و Spring Framework (رفع آن مهاجرت به Boot 4 می‌خواهد)، kafka-clients (رفع فقط در 4.2.2) و log4j-api.
