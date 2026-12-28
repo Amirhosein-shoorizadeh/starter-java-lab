@@ -13,14 +13,14 @@
 ## ۲. آزمون‌های حمله
 
 `SecurityAttackTest` (۱۲ آزمون)، `WebhookSignatureTest`، `SettlementWebhookDeliveryTest`.
-لینک اجرای سبز CI: **(پس از Merge بنویسید)**
+لینک اجرای سبز CI: https://github.com/Amirhosein-shoorizadeh/starter-java-lab/pull/41/checks
 
 ## ۳. gitleaks و اسکن وابستگی
 
 | | پیش | پس |
 |---|---|---|
 | یافته‌های gitleaks | 0 | 0 |
-| بالا یا بحرانی در وابستگی سرویس | **(خروجی Job روی main)** | **(خروجی Job)** |
+| بالا یا بحرانی در وابستگی سرویس | 26 (اولین اسکن CI، پس از Boot 3.5.16) | 0 نادیده‌نگرفته؛ 8 شناسه با دلیل نادیده گرفته شد |
 | بالا یا بحرانی در فرانت‌اند | 7 | 0 |
 
 Secret واقعی پیدا نشد. Spring Boot و vite به‌روز شدند و Jest بی‌استفاده حذف شد.
