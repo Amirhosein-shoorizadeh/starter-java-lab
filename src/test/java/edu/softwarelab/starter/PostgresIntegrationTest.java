@@ -15,7 +15,8 @@ import org.testcontainers.containers.PostgreSQLContainer;
         "kafka.listeners.auto-startup=false",
         "settlement.rtgs.latency-ms=0",
         "settlement.worker.enabled=false",
-        "settlement.outbox.publisher-enabled=false"
+        "settlement.outbox.publisher-enabled=false",
+        "settlement.report.scheduler-enabled=false"
 })
 public abstract class PostgresIntegrationTest {
 

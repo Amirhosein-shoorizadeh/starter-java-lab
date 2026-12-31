@@ -59,14 +59,15 @@ public class SettlementStateService {
         return repository.claim(id, previousAttempt, OffsetDateTime.now(clock)) == 1;
     }
 
-    /** Claim pending rows atomically so concurrent workers receive disjoint batches. */
+    /** Claim pending/accepted rows atomically so concurrent workers receive disjoint batches. */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public List<Claim> claimPendingBatch(int limit) {
         if (limit < 1) return List.of();
         return jdbcTemplate.query("""
                 WITH picked AS (
                     SELECT id FROM settlement_transfers
-                    WHERE settlement_type = ? AND status = ?
+                    WHERE settlement_type IN ('RTGS', 'SATNA', 'PAYA', 'ACH')
+                      AND status IN ('PENDING', 'ACCEPTED')
                     ORDER BY created_at, id
                     LIMIT ? FOR UPDATE SKIP LOCKED
                 )
@@ -76,7 +77,7 @@ public class SettlementStateService {
                  WHERE transfer.id = picked.id
                 RETURNING transfer.id, transfer.attempt_count
                 """, (rs, rowNum) -> new Claim(rs.getObject(1, UUID.class), rs.getInt(2)),
-                "RTGS", "ACCEPTED", limit, "PROCESSING", OffsetDateTime.now(clock));
+                limit, SettlementStatus.PROCESSING, OffsetDateTime.now(clock));
     }
 
     /** PROCESSING → SETTLED یا FAILED. false یعنی قبلاً نهایی شده و چیزی نوشته نشد. */

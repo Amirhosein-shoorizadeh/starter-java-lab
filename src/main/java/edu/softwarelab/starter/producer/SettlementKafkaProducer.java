@@ -1,13 +1,15 @@
 package edu.softwarelab.starter.producer;
 
 import edu.softwarelab.starter.dto.ExecuteExternalTransferResult;
+import edu.softwarelab.starter.dto.InquireExternalTransferResult;
 import edu.softwarelab.starter.kafka.KafkaTopics;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
 import org.springframework.stereotype.Component;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+
 import java.util.concurrent.CompletableFuture;
 
 @Component
@@ -20,13 +22,17 @@ public class SettlementKafkaProducer {
         this.kafkaTemplate = kafkaTemplate;
     }
 
-    // ارسال پاسخ انتقال وجه به S3 (کلید پیام: transaction_id)
+    /** ارسال پاسخ انتقال وجه یا رد دستور به S3 (کلید پیام: transaction_id). */
     public CompletableFuture<SendResult<String, Object>> sendTransferResult(ExecuteExternalTransferResult result) {
-        log.info("Sending ExecuteExternalTransferResult for transactionId: {}", result.getTransactionId());
-        // ارسال پاسخ به تاپیک نتیجه عملیات
-        CompletableFuture<SendResult<String, Object>> send =
-                kafkaTemplate.send(KafkaTopics.EVT_OPERATION_RESULT, result.getTransactionId().toString(), result);
-        System.out.println("Sending ExecuteExternalTransferResult for transactionId: " + result.getTransactionId());
-        return send;
+        log.info("Sending ExecuteExternalTransferResult for transaction_id={}, outcome={}",
+                result.getTransactionId(), result.getOutcome());
+        return kafkaTemplate.send(KafkaTopics.EVT_OPERATION_RESULT, result.getTransactionId().toString(), result);
+    }
+
+    /** ارسال پاسخ استعلام انتقال وجه به S3 (کلید پیام: transaction_id). */
+    public CompletableFuture<SendResult<String, Object>> sendInquireResult(InquireExternalTransferResult result) {
+        log.info("Sending InquireExternalTransferResult for transaction_id={}, outcome={}",
+                result.getTransactionId(), result.getOutcome());
+        return kafkaTemplate.send(KafkaTopics.EVT_OPERATION_RESULT, result.getTransactionId().toString(), result);
     }
 }

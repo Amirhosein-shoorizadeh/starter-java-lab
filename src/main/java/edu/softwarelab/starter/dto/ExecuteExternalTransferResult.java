@@ -1,5 +1,6 @@
 package edu.softwarelab.starter.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Data;
 
@@ -7,6 +8,7 @@ import java.time.OffsetDateTime;
 import java.util.UUID;
 
 @Data
+@JsonInclude(JsonInclude.Include.NON_NULL)
 public class ExecuteExternalTransferResult {
 
     @JsonProperty("message_id")
@@ -46,6 +48,7 @@ public class ExecuteExternalTransferResult {
     private OperationError error;
 
     @Data
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public static class ResultData {
         @JsonProperty("dest_iban")
         private String destIban;
@@ -60,13 +63,14 @@ public class ExecuteExternalTransferResult {
         private String externalReference;
 
         @JsonProperty("status")
-        private String status; // ACCEPTED, PROCESSING, SETTLED
+        private String status; // ACCEPTED, PROCESSING, SETTLED, FAILED
 
         @JsonProperty("updated_at")
         private OffsetDateTime updatedAt;
     }
 
     @Data
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public static class OperationError {
         @JsonProperty("code")
         private String code;
@@ -76,5 +80,30 @@ public class ExecuteExternalTransferResult {
 
         @JsonProperty("public_message")
         private String publicMessage;
+
+        @JsonProperty("problem")
+        private Problem problem;
+    }
+
+    @Data
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public static class Problem {
+        @JsonProperty("type")
+        private String type;
+
+        @JsonProperty("title")
+        private String title;
+
+        @JsonProperty("status")
+        private Integer status;
+
+        @JsonProperty("code")
+        private String code;
+
+        @JsonProperty("detail")
+        private String detail;
+
+        @JsonProperty("correlation_id")
+        private String correlationId;
     }
 }

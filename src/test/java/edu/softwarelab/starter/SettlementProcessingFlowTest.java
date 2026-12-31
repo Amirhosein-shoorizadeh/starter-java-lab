@@ -1,25 +1,19 @@
 package edu.softwarelab.starter;
 
 import edu.softwarelab.starter.dto.ExecuteExternalTransfer;
-import edu.softwarelab.starter.config.FaultSimulatorSettings;
-import edu.softwarelab.starter.config.FaultSimulatorSettings.FailureType;
-import edu.softwarelab.starter.config.FaultSimulatorSettings.Policy;
-import edu.softwarelab.starter.config.FaultSimulatorSettings.PolicyOverride;
-import edu.softwarelab.starter.engine.NetworkFaultSimulator;
-import edu.softwarelab.starter.engine.NetworkFaultSimulator.Engine;
-import edu.softwarelab.starter.engine.ScriptedNetworkFaultSimulator;
 import edu.softwarelab.starter.engine.RtgsSettlementEngine;
 import edu.softwarelab.starter.engine.SettlementDecision;
 import edu.softwarelab.starter.engine.TransientSettlementException;
 import edu.softwarelab.starter.entity.SettlementTransfer;
+import edu.softwarelab.starter.entity.SettlementType;
 import edu.softwarelab.starter.producer.SettlementKafkaProducer;
 import edu.softwarelab.starter.scheduler.SettlementBatchWorker;
 import edu.softwarelab.starter.scheduler.SettlementOutboxPublisher;
 import edu.softwarelab.starter.repository.SettlementTransferRepository;
+import edu.softwarelab.starter.service.KafkaTransferIngestionService;
 import edu.softwarelab.starter.service.SettlementProcessingService;
 import edu.softwarelab.starter.service.SettlementProcessingService.ProcessingOutcome;
 import edu.softwarelab.starter.service.SettlementStateService;
-import edu.softwarelab.starter.service.TransferIngestionService;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,7 +30,6 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.random.RandomGenerator;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -47,19 +40,19 @@ import static org.mockito.Mockito.*;
 @TestPropertySource(properties = {
         "kafka.listeners.auto-startup=false",
         "settlement.rtgs.latency-ms=0",
+        "settlement.paya.latency-ms=0",
         "settlement.worker.enabled=false",
-        "settlement.outbox.publisher-enabled=false"
+        "settlement.outbox.publisher-enabled=false",
+        "settlement.report.scheduler-enabled=false"
 })
-class SettlementProcessingFlowTest {
+class SettlementProcessingFlowTest extends PostgresIntegrationTest {
 
     private static final String IBAN = "IR000120000000000000000002";
 
     @MockBean
     RtgsSettlementEngine engine;
 
-    @MockBean NetworkFaultSimulator faultSimulator;
-
-    /** اگر موتور/سرویس‌ها به Kafka چیزی بفرستند، تست می‌شکند (معیار ۷). */
+    /** اگر موتور/سرویس‌ها به Kafka چیزی بفرستند، تست می‌شکند. */
     @MockBean
     SettlementKafkaProducer s3Producer;
 
@@ -68,18 +61,17 @@ class SettlementProcessingFlowTest {
 
     @Autowired SettlementProcessingService processing;
     @Autowired SettlementStateService state;
-    @Autowired TransferIngestionService ingestion;
+    @Autowired KafkaTransferIngestionService ingestion;
     @Autowired SettlementTransferRepository repository;
     @Autowired JdbcTemplate jdbc;
 
     @BeforeEach
     void setUp() {
         repository.deleteAll();
-        when(engine.supports(anyString())).thenAnswer(inv -> "RTGS".equals(inv.getArgument(0)));
+        when(engine.supports(anyString())).thenAnswer(inv -> SettlementType.isImmediateRtgs(inv.getArgument(0)));
         when(engine.decide(any())).thenReturn(SettlementDecision.settled());
     }
 
-    // متد save اصلاح شد تا همان String استاندارد پروژه را دریافت کند
     private SettlementTransfer save(String type, String status) {
         SettlementTransfer t = new SettlementTransfer();
         t.setId(UUID.randomUUID());
@@ -96,9 +88,9 @@ class SettlementProcessingFlowTest {
         return repository.findById(id).orElseThrow();
     }
 
-    // متد Command اصلاح شد تا از TransferData و Setterهای استاندارد استفاده کند
     private ExecuteExternalTransfer command(UUID transactionId, UUID operationId) {
         ExecuteExternalTransfer cmd = new ExecuteExternalTransfer();
+        cmd.setMessageId(UUID.randomUUID());
         cmd.setTransactionId(transactionId);
         cmd.setOperationId(operationId);
         cmd.setCorrelationId("corr-1");
@@ -129,6 +121,17 @@ class SettlementProcessingFlowTest {
     }
 
     @Test
+    void settlesPayaAndAchTransfersViaPayaEngine() {
+        SettlementTransfer paya = save("PAYA", "PENDING");
+        SettlementTransfer ach = save("ACH", "PENDING");
+
+        assertThat(processing.processPendingBatch(10)).isEqualTo(2);
+
+        assertThat(reload(paya.getId()).getStatus()).isEqualTo("SETTLED");
+        assertThat(reload(ach.getId()).getStatus()).isEqualTo("SETTLED");
+    }
+
+    @Test
     void recordsBusinessFailure() {
         when(engine.decide(any())).thenReturn(SettlementDecision.failed("DESTINATION_BANK_REJECTED", "no"));
         SettlementTransfer t = save("RTGS", "ACCEPTED");
@@ -149,94 +152,6 @@ class SettlementProcessingFlowTest {
 
         verify(engine, never()).decide(any());
         assertThat(reload(t.getId()).getStatus()).isEqualTo("SETTLED");
-    }
-
-    @Test
-    void nonRtgsTransferIsLeftAlone() {
-        SettlementTransfer t = save("PAYA", "ACCEPTED");
-
-        assertThat(processing.process(t.getId())).isEqualTo(ProcessingOutcome.SKIPPED);
-
-        verify(engine, never()).decide(any());
-        assertThat(reload(t.getId()).getStatus()).isEqualTo("ACCEPTED");
-    }
-
-    @Test
-    void simulatedRtgsTimeoutNeverFinalizesAndLaterAttemptSettles() throws InterruptedException {
-        RandomGenerator random = mock(RandomGenerator.class);
-        when(random.nextDouble()).thenReturn(0.0, 0.0, 0.0, 0.0, 0.5);
-        when(random.nextInt(2)).thenReturn(1);
-        when(random.nextLong(10, 21)).thenReturn(10L, 20L, 15L, 10L, 20L);
-        ScriptedNetworkFaultSimulator simulator = connectSimulator(true, random);
-        SettlementTransfer transfer = save("RTGS", "ACCEPTED");
-
-        for (int attempt = 0; attempt < 4; attempt++) {
-            assertThat(processing.process(transfer.getId())).isEqualTo(ProcessingOutcome.RETRY_LATER);
-        }
-        SettlementTransfer pending = reload(transfer.getId());
-        assertThat(pending.getStatus()).isEqualTo("ACCEPTED");
-        assertThat(pending.getSettledAt()).isNull();
-        assertThat(pending.getFailureCode()).isNull();
-        assertThat(resultCount(transfer.getId())).isZero();
-        verify(engine, never()).decide(any());
-
-        assertThat(processing.process(transfer.getId())).isEqualTo(ProcessingOutcome.SETTLED);
-        assertThat(processing.process(transfer.getId())).isEqualTo(ProcessingOutcome.SKIPPED);
-        assertThat(reload(transfer.getId()).getStatus()).isEqualTo("SETTLED");
-        assertThat(resultCount(transfer.getId())).isEqualTo(1);
-        assertThat(simulator.delays()).containsExactly(10L, 20L, 15L, 10L, 20L);
-        verify(engine, times(1)).decide(any());
-    }
-
-    @Test
-    void achUsesItsOwnPolicyAndStaysPendingWithoutAnEngine() throws InterruptedException {
-        RandomGenerator random = mock(RandomGenerator.class);
-        when(random.nextDouble()).thenReturn(0.24, 0.25);
-        ScriptedNetworkFaultSimulator simulator = connectSimulator(true, random);
-        SettlementTransfer transfer = save("ACH", "PENDING");
-
-        assertThat(processing.process(transfer.getId())).isEqualTo(ProcessingOutcome.RETRY_LATER);
-        assertThat(processing.process(transfer.getId())).isEqualTo(ProcessingOutcome.SKIPPED);
-        assertThat(reload(transfer.getId()).getStatus()).isEqualTo("ACCEPTED");
-        assertThat(reload(transfer.getId()).getSettledAt()).isNull();
-        assertThat(resultCount(transfer.getId())).isZero();
-        assertThat(simulator.delays()).containsExactly(30L, 30L);
-        verify(faultSimulator, times(2)).beforeExecution(Engine.ACH);
-        verify(engine, never()).decide(any());
-    }
-
-    @Test
-    void disabledFaultInjectionLeavesProcessingUnchanged() throws InterruptedException {
-        RandomGenerator random = mock(RandomGenerator.class);
-        ScriptedNetworkFaultSimulator simulator = connectSimulator(false, random);
-        UUID rtgsId = save("RTGS", "ACCEPTED").getId();
-        UUID achId = save("ACH", "PENDING").getId();
-
-        assertThat(processing.process(rtgsId)).isEqualTo(ProcessingOutcome.SETTLED);
-        assertThat(processing.process(achId)).isEqualTo(ProcessingOutcome.SKIPPED);
-        assertThat(reload(achId).getStatus()).isEqualTo("PENDING");
-        assertThat(resultCount(rtgsId)).isEqualTo(1);
-        assertThat(resultCount(achId)).isZero();
-        assertThat(simulator.delays()).isEmpty();
-        verifyNoInteractions(random);
-    }
-
-    private ScriptedNetworkFaultSimulator connectSimulator(boolean enabled, RandomGenerator random)
-            throws InterruptedException {
-        var settings = new FaultSimulatorSettings(enabled,
-                new Policy(0.5, 10, 20, List.of(FailureType.CONNECTION_RESET, FailureType.TIMEOUT)),
-                new PolicyOverride(null, null, null, null),
-                new PolicyOverride(0.25, 30L, 30L, List.of(FailureType.TRANSIENT_NETWORK_ERROR)));
-        var simulator = new ScriptedNetworkFaultSimulator(settings, random);
-        when(faultSimulator.isEnabled()).thenAnswer(call -> simulator.isEnabled());
-        when(faultSimulator.beforeExecution(any(Engine.class)))
-                .thenAnswer(call -> simulator.beforeExecution(call.getArgument(0)));
-        return simulator;
-    }
-
-    private int resultCount(UUID transferId) {
-        return jdbc.queryForObject("SELECT count(*) FROM settlement_result_outbox WHERE transfer_id = ?",
-                Integer.class, transferId);
     }
 
     @Test
@@ -331,32 +246,57 @@ class SettlementProcessingFlowTest {
     }
 
     @Test
-    void ingestionPersistsFirstThenProcessesAfterCommit() {
+    void kafkaIngestionPersistsPendingThenBatchWorkerSettles() {
         UUID txId = UUID.randomUUID();
-        when(engine.decide(any())).thenAnswer(inv -> {
-            SettlementTransfer t = inv.getArgument(0);
-            assertThat(repository.findById(t.getId())).isPresent();
-            return SettlementDecision.settled();
-        });
+        ingestion.ingestFromKafka(command(txId, UUID.randomUUID()), txId.toString());
 
-        ingestion.accept(command(txId, UUID.randomUUID()));
+        SettlementTransfer pending = reload(txId);
+        assertThat(pending.getStatus()).isEqualTo("PENDING");
+        assertThat(pending.getSettlementType()).isEqualTo("RTGS");
+        assertThat(pending.getSourceIban()).isNull();
+
+        assertThat(processing.processPendingBatch(10)).isEqualTo(1);
 
         SettlementTransfer after = reload(txId);
         assertThat(after.getStatus()).isEqualTo("SETTLED");
-        assertThat(after.getSettlementType()).isEqualTo("RTGS");
-        assertThat(after.getSourceIban()).isNull();
+        assertThat(after.getSettledAt()).isNotNull();
         verifyNoInteractions(s3Producer);
     }
 
     @Test
-    void duplicateCommandIsPersistedAndProcessedOnce() {
+    void duplicateKafkaCommandDoesNotResetSettledTransfer() {
         UUID txId = UUID.randomUUID();
         UUID opId = UUID.randomUUID();
 
-        ingestion.accept(command(txId, opId));
-        ingestion.accept(command(txId, opId));
+        ingestion.ingestFromKafka(command(txId, opId), txId.toString());
+        assertThat(processing.processPendingBatch(10)).isEqualTo(1);
 
+        // ارسال مجدد پیام تکراری نباید تسویه را پاک کند
+        ingestion.ingestFromKafka(command(txId, opId), txId.toString());
+
+        SettlementTransfer after = reload(txId);
+        assertThat(after.getStatus()).isEqualTo("SETTLED");
+        assertThat(after.getSettledAt()).isNotNull();
         assertThat(repository.count()).isEqualTo(1);
         verify(engine, times(1)).decide(any());
+    }
+
+    @Test
+    void batchProcessingExecutesItemsConcurrently() {
+        when(engine.decide(any())).thenAnswer(inv -> {
+            Thread.sleep(150);
+            return SettlementDecision.settled();
+        });
+        for (int i = 0; i < 16; i++) {
+            save("RTGS", "PENDING");
+        }
+
+        long startMs = System.currentTimeMillis();
+        int claimed = processing.processPendingBatch(16);
+        long elapsedMs = System.currentTimeMillis() - startMs;
+
+        assertThat(claimed).isEqualTo(16);
+        // اگر ترتیبی بود 16 * 150 = 2400ms طول می‌کشید؛ موازی بسیار سریع‌تر است
+        assertThat(elapsedMs).isLessThan(1200L);
     }
 }

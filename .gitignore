@@ -9,3 +9,5 @@ Thumbs.db
 *.log
 target/
 *.class
+node_modules/
+Test Results*.html

@@ -5,7 +5,7 @@ type Problem = { detail?: string; title?: string };
 
 export default function ClearingInstructionForm() {
   const [transferId, setTransferId] = useState<string>(() => crypto.randomUUID());
-  const [idempotencyKey] = useState(() => crypto.randomUUID());
+  const [idempotencyKey, setIdempotencyKey] = useState<string>(() => crypto.randomUUID());
   const [iban, setIban] = useState('');
   const [amount, setAmount] = useState('');
   const [serviceKey, setServiceKey] = useState('');
@@ -50,6 +50,8 @@ export default function ClearingInstructionForm() {
           // The accepted response remains useful if the status refresh is temporarily unavailable.
         }
         setInstruction(latest);
+        setTransferId(crypto.randomUUID());
+        setIdempotencyKey(crypto.randomUUID());
         setMessage('دستور ثبت شد؛ وضعیت فعلی از سرویس دریافت شد.');
       } else if (response.status === 409) {
         const problem = await response.json() as Problem;

@@ -72,7 +72,9 @@ class SettlementReportApiTest {
         mockMvc.perform(get("/api/v1/settlement-reports").header("Authorization", "Bearer test-only-operator")
                         .param("date", "invalid-date-format")
                         .accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
     }
 
     @Test

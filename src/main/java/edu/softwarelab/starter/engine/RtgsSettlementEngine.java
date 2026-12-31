@@ -38,7 +38,7 @@ public class RtgsSettlementEngine implements SettlementEngine {
 
     @Override
     public boolean supports(String settlementType) {
-        return SettlementType.RTGS.equals(settlementType);
+        return SettlementType.isImmediateRtgs(settlementType);
     }
 
     @Override

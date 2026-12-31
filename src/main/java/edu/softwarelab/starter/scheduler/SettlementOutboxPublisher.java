@@ -46,8 +46,14 @@ public class SettlementOutboxPublisher {
     @Scheduled(fixedDelayString = "${settlement.outbox.poll-ms:1000}")
     public void publishPending() {
         List<Delivery> batch = transaction.execute(status -> claimBatch());
-        if (batch == null) return;
-        for (Delivery delivery : batch) deliver(delivery);
+        if (batch == null || batch.isEmpty()) return;
+        for (int i = 0; i < batch.size(); i++) {
+            if (!deliver(batch.get(i))) {
+                // با اولین خطای Kafka بقیه‌ی دسته را رها می‌کنیم تا نخ معطل نماند.
+                releaseRemaining(batch.subList(i + 1, batch.size()));
+                break;
+            }
+        }
     }
 
     private List<Delivery> claimBatch() {
@@ -70,7 +76,7 @@ public class SettlementOutboxPublisher {
                 now.minusSeconds(60), batchSize, now);
     }
 
-    private void deliver(Delivery delivery) {
+    private boolean deliver(Delivery delivery) {
         try {
             ExecuteExternalTransferResult result = mapper.readValue(delivery.payload(), ExecuteExternalTransferResult.class);
             producer.sendTransferResult(result).get(10, TimeUnit.SECONDS);
@@ -79,7 +85,11 @@ public class SettlementOutboxPublisher {
                        SET status = 'DELIVERED', delivered_at = ?, processing_started_at = NULL, last_error = NULL
                      WHERE id = ? AND status = 'PROCESSING'
                     """, OffsetDateTime.now(), delivery.id()));
+            return true;
         } catch (Exception exception) {
+            if (exception instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
             String message = exception.getMessage() == null ? exception.getClass().getSimpleName() : exception.getMessage();
             if (message.length() > 500) message = message.substring(0, 500);
             String finalMessage = message;
@@ -88,8 +98,22 @@ public class SettlementOutboxPublisher {
                        SET status = 'PENDING', processing_started_at = NULL, last_error = ?
                      WHERE id = ? AND status = 'PROCESSING'
                     """, finalMessage, delivery.id()));
-            log.warn("Could not deliver settlement result outbox id={}; it will be retried", delivery.id(), exception);
+            log.warn("Could not deliver settlement result outbox id={}; aborting batch for retry", delivery.id(), exception);
+            return false;
         }
+    }
+
+    private void releaseRemaining(List<Delivery> remaining) {
+        if (remaining.isEmpty()) return;
+        transaction.executeWithoutResult(status -> {
+            for (Delivery d : remaining) {
+                jdbc.update("""
+                        UPDATE settlement_result_outbox
+                           SET status = 'PENDING', processing_started_at = NULL
+                         WHERE id = ? AND status = 'PROCESSING'
+                        """, d.id());
+            }
+        });
     }
 
     private record Delivery(UUID id, String payload) { }

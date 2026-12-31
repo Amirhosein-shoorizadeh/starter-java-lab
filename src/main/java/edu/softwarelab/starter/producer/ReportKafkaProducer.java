@@ -8,7 +8,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
 import org.springframework.retry.annotation.Backoff;
-import org.springframework.retry.annotation.Recover;
 import org.springframework.retry.annotation.Retryable;
 import org.springframework.stereotype.Component;
 
@@ -59,20 +58,12 @@ public class ReportKafkaProducer {
                     result.getRecordMetadata().offset());
 
         } catch (Exception ex) {
+            if (ex instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
             log.error("Failed to publish daily report to S6. report_id={}, error={}",
                     report.data().reportId(), ex.getMessage(), ex);
             throw new RuntimeException("Error sending daily report to S6 Kafka: " + ex.getMessage(), ex);
         }
-    }
-
-    /**
-     * این متد زمانی اجرا می‌شود که هر ۳ تلاش با شکست مواجه شوند.
-     */
-    @Recover
-    public void recover(Exception ex, SettlementDailyReportEvent report) {
-        log.error("CRITICAL: Failed to publish daily report to S6 after 3 retries! report_id={}, business_date={}, cause={}",
-                report.data().reportId(),
-                report.data().businessDate(),
-                ex.getMessage());
     }
 }

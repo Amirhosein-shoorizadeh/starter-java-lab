@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.UUID;
 
 @RestController
@@ -22,6 +23,7 @@ import java.util.UUID;
 public class SettlementReportController {
 
     private static final Logger log = LoggerFactory.getLogger(SettlementReportController.class);
+    private static final ZoneId TEHRAN_ZONE = ZoneId.of("Asia/Tehran");
 
     private final SettlementReportService reportService;
 
@@ -38,8 +40,8 @@ public class SettlementReportController {
             @RequestParam(name = "date", required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date
     ) {
-        // در صورت عدم ارسال تاریخ، روز کاری قبل محاسبه می‌شود
-        LocalDate targetDate = (date != null) ? date : LocalDate.now().minusDays(1);
+        // در صورت عدم ارسال تاریخ، روز کاری قبل به وقت تهران محاسبه می‌شود
+        LocalDate targetDate = (date != null) ? date : LocalDate.now(TEHRAN_ZONE).minusDays(1);
 
         log.info("REST request received for settlement report: date={}", targetDate);
 
@@ -62,7 +64,7 @@ public class SettlementReportController {
         if (limit < 1 || limit > 200) {
             throw new ValidationException("limit", "limit must be between 1 and 200");
         }
-        LocalDate targetDate = (date != null) ? date : LocalDate.now().minusDays(1);
+        LocalDate targetDate = (date != null) ? date : LocalDate.now(TEHRAN_ZONE).minusDays(1);
         return ResponseEntity.ok(
                 reportService.getDailyReportTransactionsPage(targetDate, limit, cursor)
         );
