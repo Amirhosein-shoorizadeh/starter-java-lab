@@ -39,10 +39,14 @@ public class ClearingInstructionService {
     }
 
     public UUID create(ClearingInstructionRequest request, String idempotencyKey) {
+        return create(request, idempotencyKey, null);
+    }
+
+    public UUID create(ClearingInstructionRequest request, String idempotencyKey, String correlationId) {
         validate(request, idempotencyKey);
         for (int attempt = 1; ; attempt++) {
             try {
-                return transaction.execute(status -> createInTransaction(request, idempotencyKey));
+                return transaction.execute(status -> createInTransaction(request, idempotencyKey, correlationId));
             } catch (RuntimeException exception) {
                 String sqlState = findSqlState(exception);
                 if (!"40001".equals(sqlState) && !"40P01".equals(sqlState)) throw exception;
@@ -59,9 +63,10 @@ public class ClearingInstructionService {
         }
     }
 
-    private UUID createInTransaction(ClearingInstructionRequest request, String idempotencyKey) {
+    private UUID createInTransaction(ClearingInstructionRequest request, String idempotencyKey, String correlationId) {
         UUID transferId = request.transferId();
         String currency = request.currency() == null || request.currency().isBlank() ? "IRR" : request.currency();
+        String resolvedCorrelationId = resolveCorrelationId(correlationId, transferId);
         int inserted = jdbc.update("""
                 INSERT INTO settlement_transfers
                     (id, idempotency_key, correlation_id, causation_id, source_iban,
@@ -69,7 +74,7 @@ public class ClearingInstructionService {
                 VALUES (?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?)
                 ON CONFLICT DO NOTHING
                 """,
-                transferId, idempotencyKey, transferId.toString(), request.destinationIban(),
+                transferId, idempotencyKey, resolvedCorrelationId, request.destinationIban(),
                 request.amount(), currency, defaultSettlementType, SettlementStatus.ACCEPTED);
         if (inserted == 1) return transferId;
 
@@ -88,6 +93,17 @@ public class ClearingInstructionService {
             throw new ConflictException("این کلید ثبت تکراری قبلاً برای دستور دیگری استفاده شده است.");
         }
         throw new ConflictException("این دستور با یک محدودیت ثبت موجود تعارض دارد.");
+    }
+
+    private static String resolveCorrelationId(String raw, UUID transferId) {
+        if (raw == null) {
+            return transferId.toString();
+        }
+        String clean = raw.replace("\r", "").replace("\n", "").trim();
+        if (clean.isEmpty()) {
+            return transferId.toString();
+        }
+        return clean.length() > 100 ? clean.substring(0, 100) : clean;
     }
 
     private static boolean sameRequest(SettlementTransfer existing,

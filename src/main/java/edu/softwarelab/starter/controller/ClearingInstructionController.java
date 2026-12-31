@@ -38,8 +38,9 @@ public class ClearingInstructionController {
     @PostMapping
     public ResponseEntity<ClearingInstructionResponse> create(
             @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader(value = "X-Correlation-ID", required = false) String correlationId,
             @Valid @RequestBody ClearingInstructionRequest request) {
-        UUID id = instructions.create(request, idempotencyKey);
+        UUID id = instructions.create(request, idempotencyKey, correlationId);
         return ResponseEntity.accepted().body(new ClearingInstructionResponse(id, id, SettlementStatus.ACCEPTED));
     }
 
