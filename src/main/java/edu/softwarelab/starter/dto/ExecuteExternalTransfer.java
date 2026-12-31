@@ -2,6 +2,8 @@ package edu.softwarelab.starter.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import edu.softwarelab.starter.validation.StrictLongDeserializer;
 import lombok.Data;
 
 import java.time.OffsetDateTime;
@@ -57,6 +59,7 @@ public class ExecuteExternalTransfer {
         private String destIban;
 
         @JsonProperty("amount")
+        @JsonDeserialize(using = StrictLongDeserializer.class)
         private Long amount;
 
         @JsonProperty("currency")

@@ -5,10 +5,13 @@ import edu.softwarelab.starter.dto.ReportResultEvent;
 import edu.softwarelab.starter.dto.SettlementDailyReportEvent;
 import edu.softwarelab.starter.dto.SettlementReportItem;
 import edu.softwarelab.starter.dto.SettlementReportSummary;
+import edu.softwarelab.starter.entity.SettlementStatus;
 import edu.softwarelab.starter.entity.SettlementTransfer;
 import edu.softwarelab.starter.exception.ValidationException;
 import edu.softwarelab.starter.repository.SettlementTransferRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,9 +35,16 @@ public class SettlementReportService {
     private static final Logger log = LoggerFactory.getLogger(SettlementReportService.class);
 
     private final SettlementTransferRepository transferRepository;
+    private final JdbcTemplate jdbcTemplate;
 
     public SettlementReportService(SettlementTransferRepository transferRepository) {
+        this(transferRepository, null);
+    }
+
+    @Autowired
+    public SettlementReportService(SettlementTransferRepository transferRepository, JdbcTemplate jdbcTemplate) {
         this.transferRepository = transferRepository;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     /**
@@ -170,9 +180,17 @@ public class SettlementReportService {
             int updatedCount = transferRepository.updateTransfersStatusForBusinessDate(
                     fromDate,
                     toDate,
-                    "SUCCESS",
-                    "SETTLED_CONFIRMED"
+                    List.of(SettlementStatus.SETTLED, "SUCCESS"),
+                    SettlementStatus.SETTLED_CONFIRMED
             );
+            if (jdbcTemplate != null) {
+                jdbcTemplate.update("""
+                        UPDATE settlement_daily_reports
+                           SET status = 'CONFIRMED',
+                               confirmed_at = COALESCE(confirmed_at, now())
+                         WHERE business_date = ?
+                        """, businessDate);
+            }
 
             log.info("Successfully updated {} transfers to SETTLED_CONFIRMED for business_date={}",
                     updatedCount, businessDate);

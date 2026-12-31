@@ -8,6 +8,9 @@ import edu.softwarelab.starter.entity.SettlementTransfer;
 import edu.softwarelab.starter.repository.SettlementTransferRepository;
 import edu.softwarelab.starter.service.ClearingInstructionService;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -41,9 +44,18 @@ public class ClearingInstructionController {
     }
 
     @GetMapping("/{transferId}")
-    public ResponseEntity<ClearingInstructionStatus> get(@PathVariable UUID transferId) {
-        return transfers.findById(transferId).map(ClearingInstructionController::toStatus)
-                .map(ResponseEntity::ok).orElseGet(() -> ResponseEntity.notFound().build());
+    public ResponseEntity<?> get(@PathVariable UUID transferId) {
+        return transfers.findById(transferId)
+                .<ResponseEntity<?>>map(t -> ResponseEntity.ok(toStatus(t)))
+                .orElseGet(() -> {
+                    ProblemDetail body = ProblemDetail.forStatusAndDetail(
+                            HttpStatus.NOT_FOUND, "Clearing instruction was not found.");
+                    body.setTitle("Not Found");
+                    body.setProperty("code", "NOT_FOUND");
+                    return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                            .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                            .body(body);
+                });
     }
 
     private static ClearingInstructionStatus toStatus(SettlementTransfer transfer) {

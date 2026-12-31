@@ -18,7 +18,7 @@ public class SettlementBatchWorker {
         this.processing = processing;
     }
 
-    @Scheduled(fixedDelayString = "${settlement.worker.fixed-delay-ms:1000}")
+    @Scheduled(fixedDelayString = "${settlement.worker.fixed-delay-ms:250}")
     public void processPending() {
         try {
             int recovered = processing.recoverStuck();

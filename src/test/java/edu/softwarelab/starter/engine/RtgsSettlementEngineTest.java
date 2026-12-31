@@ -32,11 +32,12 @@ class RtgsSettlementEngineTest {
     }
 
     @Test
-    void supportsOnlyRtgs() {
+    void supportsRtgsAndSatna() {
         RtgsSettlementEngine engine = engineWithDraw(0.9);
         assertThat(engine.supports("RTGS")).isTrue();
+        assertThat(engine.supports("SATNA")).isTrue();
         assertThat(engine.supports("PAYA")).isFalse();
-        assertThat(engine.supports("SATNA")).isFalse();
+        assertThat(engine.supports("ACH")).isFalse();
     }
 
     @Test

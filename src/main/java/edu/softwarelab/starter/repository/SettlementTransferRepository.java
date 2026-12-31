@@ -65,13 +65,13 @@ public interface SettlementTransferRepository extends JpaRepository<SettlementTr
     );
 
     /** هم‌شرط با گزارش (settledAt)، تا همان تراکنش‌هایی که در گزارش بوده‌اند تأیید شوند. */
-    @Modifying
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE SettlementTransfer t SET t.status = :newStatus " +
-           "WHERE t.settledAt >= :fromDate AND t.settledAt < :toDate AND t.status = :currentStatus")
+           "WHERE t.settledAt >= :fromDate AND t.settledAt < :toDate AND t.status IN :currentStatuses")
     int updateTransfersStatusForBusinessDate(
             @Param("fromDate") OffsetDateTime fromDate,
             @Param("toDate") OffsetDateTime toDate,
-            @Param("currentStatus") String currentStatus,
+            @Param("currentStatuses") Collection<String> currentStatuses,
             @Param("newStatus") String newStatus
     );
 

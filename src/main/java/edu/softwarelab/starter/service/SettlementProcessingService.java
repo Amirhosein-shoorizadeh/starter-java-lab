@@ -1,13 +1,11 @@
 package edu.softwarelab.starter.service;
 
-import edu.softwarelab.starter.engine.NetworkFaultSimulator;
-import edu.softwarelab.starter.engine.NetworkFaultSimulator.Engine;
 import edu.softwarelab.starter.engine.SettlementDecision;
 import edu.softwarelab.starter.engine.SettlementEngine;
 import edu.softwarelab.starter.entity.SettlementStatus;
 import edu.softwarelab.starter.entity.SettlementTransfer;
-import edu.softwarelab.starter.entity.SettlementType;
 import edu.softwarelab.starter.repository.SettlementTransferRepository;
+import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -16,9 +14,12 @@ import org.springframework.stereotype.Service;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
- * هماهنگ‌کننده‌ی پردازش یک تراکنش: claim → موتور (بیرون از تراکنش DB) → ثبت نتیجه.
+ * هماهنگ‌کننده‌ی پردازش تراکنش‌ها: claim → موتور (بیرون از تراکنش DB) → ثبت نتیجه.
  * عمداً @Transactional نیست تا هنگام تصمیم‌گیری موتور connection دیتابیس نگه داشته نشود.
  * این سرویس هیچ پیامی به Kafka/S3 نمی‌فرستد.
  */
@@ -32,23 +33,29 @@ public class SettlementProcessingService {
     private final SettlementTransferRepository repository;
     private final SettlementStateService state;
     private final List<SettlementEngine> engines;
-    private final NetworkFaultSimulator faultSimulator;
     private final int maxAttempts;
     private final long stuckTimeoutSeconds;
+    private final ExecutorService batchExecutor;
 
     public SettlementProcessingService(
             SettlementTransferRepository repository,
             SettlementStateService state,
             List<SettlementEngine> engines,
-            NetworkFaultSimulator faultSimulator,
             @Value("${settlement.rtgs.max-attempts:3}") int maxAttempts,
-            @Value("${settlement.rtgs.stuck-timeout-seconds:60}") long stuckTimeoutSeconds) {
+            @Value("${settlement.rtgs.stuck-timeout-seconds:60}") long stuckTimeoutSeconds,
+            @Value("${settlement.worker.threads:16}") int workerThreads) {
         this.repository = repository;
         this.state = state;
         this.engines = engines;
-        this.faultSimulator = faultSimulator;
         this.maxAttempts = maxAttempts;
         this.stuckTimeoutSeconds = stuckTimeoutSeconds;
+        int threads = Math.max(1, workerThreads);
+        this.batchExecutor = Executors.newFixedThreadPool(threads);
+    }
+
+    @PreDestroy
+    void shutdown() {
+        batchExecutor.shutdown();
     }
 
     public ProcessingOutcome process(UUID transferId) {
@@ -61,12 +68,8 @@ public class SettlementProcessingService {
             log.info("Transfer {} is {}; not reprocessing", transferId, transfer.getStatus());
             return ProcessingOutcome.SKIPPED;
         }
-        SettlementEngine engine = engines.stream()
-                .filter(e -> e.supports(transfer.getSettlementType()))
-                .findFirst()
-                .orElse(null);
-        if (engine == null && !(SettlementType.isBatchPaya(transfer.getSettlementType())
-                && faultSimulator.isEnabled())) {
+        SettlementEngine engine = findEngine(transfer.getSettlementType());
+        if (engine == null) {
             log.debug("No engine supports type {} (transfer {})", transfer.getSettlementType(), transferId);
             return ProcessingOutcome.SKIPPED;
         }
@@ -86,30 +89,19 @@ public class SettlementProcessingService {
                 || transfer.getAttemptCount() != claim.attempt()) {
             return ProcessingOutcome.SKIPPED;
         }
-        SettlementEngine engine = engines.stream()
-                .filter(e -> e.supports(transfer.getSettlementType()))
+        return processClaimed(transfer, findEngine(transfer.getSettlementType()));
+    }
+
+    private SettlementEngine findEngine(String settlementType) {
+        return engines.stream()
+                .filter(e -> e.supports(settlementType))
                 .findFirst()
                 .orElse(null);
-        return processClaimed(transfer, engine);
     }
 
     private ProcessingOutcome processClaimed(SettlementTransfer transfer, SettlementEngine engine) {
         UUID transferId = transfer.getId();
         int attempt = transfer.getAttemptCount();
-        if (faultSimulator.isEnabled()) {
-            Engine policy = SettlementType.isBatchPaya(transfer.getSettlementType()) ? Engine.ACH : Engine.RTGS;
-            try {
-                if (faultSimulator.beforeExecution(policy).isPresent()) {
-                    return releaseForRetry(transferId, attempt);
-                }
-            } catch (InterruptedException interrupted) {
-                try {
-                    return releaseForRetry(transferId, attempt);
-                } finally {
-                    Thread.currentThread().interrupt();
-                }
-            }
-        }
         if (engine == null) {
             state.release(transferId, attempt);
             return ProcessingOutcome.SKIPPED;
@@ -143,21 +135,29 @@ public class SettlementProcessingService {
         return state.release(transferId, attempt) ? ProcessingOutcome.RETRY_LATER : ProcessingOutcome.SKIPPED;
     }
 
-    /** Each worker claims rows in PostgreSQL; competing workers skip those row locks. */
+    /** Each worker claims rows in PostgreSQL; competing workers skip those row locks and execute in parallel. */
     public int processPendingBatch(int limit) {
         List<SettlementStateService.Claim> claimed = state.claimPendingBatch(limit);
-        for (SettlementStateService.Claim claim : claimed) {
-            processClaimed(claim);
+        if (claimed.isEmpty()) {
+            return 0;
         }
+        if (claimed.size() == 1) {
+            processClaimed(claimed.get(0));
+            return 1;
+        }
+        CompletableFuture<?>[] tasks = claimed.stream()
+                .map(claim -> CompletableFuture.runAsync(() -> processClaimed(claim), batchExecutor))
+                .toArray(CompletableFuture[]::new);
+        CompletableFuture.allOf(tasks).join();
         return claimed.size();
     }
 
-    /** برای فراخوانی دستی یا scheduler آینده: PROCESSINGهای گیرکرده را آزاد می‌کند. */
+    /** PROCESSINGهای قدیمی‌تر از timeout را آزاد می‌کند. */
     public int recoverStuck() {
         return state.recoverStuck(Duration.ofSeconds(stuckTimeoutSeconds));
     }
 
-    /** برای فراخوانی دستی یا scheduler آینده: RTGSهای ACCEPTED مانده را دوباره پردازش می‌کند. */
+    /** PENDING/ACCEPTEDهای باقی‌مانده را پردازش می‌کند. */
     public int retryPending(int limit) {
         return processPendingBatch(limit);
     }

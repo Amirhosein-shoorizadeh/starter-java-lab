@@ -2,6 +2,7 @@ package edu.softwarelab.starter.integration;
 
 import edu.softwarelab.starter.PostgresIntegrationTest;
 import edu.softwarelab.starter.dto.CursorPageResponse;
+import edu.softwarelab.starter.dto.ReportResultEvent;
 import edu.softwarelab.starter.dto.SettlementDailyReportEvent;
 import edu.softwarelab.starter.dto.SettlementReportItem;
 import edu.softwarelab.starter.entity.SettlementStatus;
@@ -105,5 +106,36 @@ class SettlementReportIntegrationTest extends PostgresIntegrationTest {
         assertThat(page2.items()).extracting(SettlementReportItem::transactionId)
                 .containsExactly(newest.getId());
         assertThat(page2.nextCursor()).isNull();
+    }
+
+    @Test
+    @DisplayName("Integration 4: تأیید گزارش S6 وضعیت SETTLED را به SETTLED_CONFIRMED تغییر می‌دهد")
+    void testAcceptedReportResultConfirmsSettledTransfers() {
+        OffsetDateTime settledTime = testDate.atTime(14, 0).atZone(TEHRAN_ZONE).toOffsetDateTime();
+        SettlementTransfer settled = persistTransfer(250_000L, SettlementStatus.SETTLED, settledTime);
+        SettlementTransfer failed = persistTransfer(100_000L, SettlementStatus.FAILED, settledTime);
+
+        ReportResultEvent accepted = new ReportResultEvent(
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                "S6-RECON",
+                "ReportResultEvent.v1",
+                new ReportResultEvent.ReportResultData(
+                        UUID.randomUUID(),
+                        testDate,
+                        "ACCEPTED",
+                        OffsetDateTime.now(),
+                        2L,
+                        null
+                )
+        );
+
+        reportService.processReportResult(accepted);
+
+        assertThat(repository.findById(settled.getId()).orElseThrow().getStatus())
+                .isEqualTo(SettlementStatus.SETTLED_CONFIRMED);
+        assertThat(repository.findById(failed.getId()).orElseThrow().getStatus())
+                .isEqualTo(SettlementStatus.FAILED);
     }
 }

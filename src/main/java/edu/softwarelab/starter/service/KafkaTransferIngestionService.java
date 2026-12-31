@@ -8,7 +8,8 @@ import edu.softwarelab.starter.exception.ValidationException;
 import edu.softwarelab.starter.repository.SettlementTransferRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,8 +19,8 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
- * دریافت، اعتبارسنجی و ثبت پایدار درخواست انتقال بیرونی از Kafka با وضعیت PENDING
- * و دسته‌بندی برای پردازش آنی (RTGS) یا دسته‌ای پایا (ACH/PAYA).
+ * دریافت، اعتبارسنجی و ثبت پایدار و idempotent درخواست انتقال بیرونی از Kafka با وضعیت PENDING.
+ * تکراری‌ها بدون بازنویسی وضعیت یا تاریخ تسویه‌ی رکورد موجود نادیده گرفته می‌شوند.
  */
 @Service
 public class KafkaTransferIngestionService {
@@ -34,13 +35,18 @@ public class KafkaTransferIngestionService {
     );
 
     private final SettlementTransferRepository repository;
-    private final ApplicationEventPublisher publisher;
+    private final JdbcTemplate jdbcTemplate;
+    private final String defaultSettlementType;
 
     public KafkaTransferIngestionService(
             SettlementTransferRepository repository,
-            ApplicationEventPublisher publisher) {
+            JdbcTemplate jdbcTemplate,
+            @Value("${settlement.default-type:RTGS}") String defaultSettlementType) {
         this.repository = repository;
-        this.publisher = publisher;
+        this.jdbcTemplate = jdbcTemplate;
+        this.defaultSettlementType = defaultSettlementType != null
+                ? defaultSettlementType.trim().toUpperCase(Locale.ROOT)
+                : SettlementType.RTGS;
     }
 
     @Transactional
@@ -52,32 +58,38 @@ public class KafkaTransferIngestionService {
                 ? command.getOperationId().toString()
                 : transactionId.toString();
 
-        SettlementTransfer transfer = new SettlementTransfer();
-        transfer.setId(transactionId);
-        transfer.setIdempotencyKey(idempotencyKey);
-        transfer.setCorrelationId(command.getCorrelationId());
-        transfer.setSourceIban(null);
-        transfer.setDestinationIban(command.getData().getDestIban());
-        transfer.setAmount(command.getData().getAmount());
-        transfer.setCurrency(command.getData().getCurrency());
-        transfer.setSettlementType(normalizedType);
-        transfer.setStatus(SettlementStatus.PENDING);
+        int inserted = jdbcTemplate.update("""
+                INSERT INTO settlement_transfers
+                    (id, idempotency_key, correlation_id, causation_id, source_iban,
+                     destination_iban, amount, currency, settlement_type, status)
+                VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)
+                ON CONFLICT DO NOTHING
+                """,
+                transactionId,
+                idempotencyKey,
+                command.getCorrelationId(),
+                command.getMessageId(),
+                command.getData().getDestIban(),
+                command.getData().getAmount(),
+                command.getData().getCurrency(),
+                normalizedType,
+                SettlementStatus.PENDING);
 
-        SettlementTransfer saved = repository.saveAndFlush(transfer);
-        SettlementTransfer persisted = saved != null ? saved : transfer;
-
-        if (SettlementType.isImmediateRtgs(normalizedType)) {
-            log.info("Persisted PENDING {} transfer for immediate Satna processing: transaction_id={}",
-                    normalizedType, persisted.getId());
-            publisher.publishEvent(new RtgsTransferPendingEvent(
-                    persisted.getId(),
-                    normalizedType,
-                    persisted.getCorrelationId()));
-        } else {
-            log.info("Persisted PENDING {} transfer for batch Paya processing: transaction_id={}",
-                    normalizedType, persisted.getId());
+        if (inserted == 0) {
+            SettlementTransfer existing = repository.findById(transactionId)
+                    .or(() -> repository.findByIdempotencyKey(idempotencyKey))
+                    .orElseThrow(() -> new IllegalStateException(
+                            "Duplicate transfer conflict without matching row: transaction_id=" + transactionId));
+            log.info("Ignored duplicate Kafka transfer without overwriting existing row: transaction_id={}, status={}",
+                    existing.getId(), existing.getStatus());
+            return existing;
         }
 
+        SettlementTransfer persisted = repository.findById(transactionId)
+                .orElseThrow(() -> new IllegalStateException("Inserted transfer missing: " + transactionId));
+
+        log.info("Persisted PENDING {} transfer from Kafka: transaction_id={}",
+                normalizedType, persisted.getId());
         return persisted;
     }
 
@@ -116,7 +128,7 @@ public class KafkaTransferIngestionService {
 
         String rawType = command.resolveSettlementType();
         if (rawType == null || rawType.isBlank()) {
-            throw new ValidationException("settlement_type", "settlement_type is required (RTGS or ACH)");
+            return defaultSettlementType;
         }
         String normalizedType = rawType.trim().toUpperCase(Locale.ROOT);
         if (!SUPPORTED_TYPES.contains(normalizedType)) {

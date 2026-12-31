@@ -1,7 +1,6 @@
 package edu.softwarelab.starter.exception;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import edu.softwarelab.starter.Orders;
 
 /**
  * The body returned with every 4xx response.
@@ -14,10 +13,10 @@ import edu.softwarelab.starter.Orders;
 public record ApiError(String error, String field, String message) {
 
     public static ApiError validation(String field, String message) {
-        return new ApiError(Orders.ERR_VALIDATION, field, message);
+        return new ApiError("VALIDATION_ERROR", field, message);
     }
 
     public static ApiError notFound(String message) {
-        return new ApiError(Orders.ERR_NOT_FOUND, null, message);
+        return new ApiError("NOT_FOUND", null, message);
     }
 }

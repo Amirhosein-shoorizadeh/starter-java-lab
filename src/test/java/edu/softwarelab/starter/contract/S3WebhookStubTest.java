@@ -1,19 +1,17 @@
 package edu.softwarelab.starter.contract;
 
-import com.github.tomakehurst.wiremock.client.WireMock;
 import com.github.tomakehurst.wiremock.junit5.WireMockTest;
+import edu.softwarelab.starter.PostgresIntegrationTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.client.RestTemplate;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @WireMockTest(httpPort = 8089)
-public class S3WebhookStubTest {
+public class S3WebhookStubTest extends PostgresIntegrationTest {
 
     // خواندن آدرس تیم همسایه (در صورت نبودن، از لوکال‌هاستِ استاب استفاده می‌کند)
     @Value("${NEIGHBOR_BASE_URL:http://localhost:8089}")

@@ -453,8 +453,8 @@ const typeBadgeStyle: React.CSSProperties = {
 };
 
 const statusBadgeStyle = (status: string): React.CSSProperties => {
-  const isSuccess = status === 'SUCCESS' || status === 'SETTLED_CONFIRMED';
-  const isPending = status === 'PENDING';
+  const isSuccess = status === 'SUCCESS' || status === 'SETTLED' || status === 'SETTLED_CONFIRMED';
+  const isPending = status === 'PENDING' || status === 'ACCEPTED' || status === 'PROCESSING';
   return {
     backgroundColor: isSuccess ? '#dcfce7' : isPending ? '#fef9c3' : '#fee2e2',
     color: isSuccess ? '#15803d' : isPending ? '#a16207' : '#b91c1c',

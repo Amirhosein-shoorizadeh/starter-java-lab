@@ -26,12 +26,14 @@ class SecurityAttackTest extends PostgresIntegrationTest {
     // کلیدهای آزمایشی همین‌جا ساخته می‌شوند
     private static final String S3_KEY = UUID.randomUUID().toString();
     private static final String OPERATOR_KEY = UUID.randomUUID().toString();
+    private static final String S6_KEY = UUID.randomUUID().toString();
     private static final String IBAN = "IR430120000000000000000001";
 
     @DynamicPropertySource
     static void keys(DynamicPropertyRegistry registry) {
         registry.add("security.keys.s3-clearing", () -> S3_KEY);
         registry.add("security.keys.operator-report", () -> OPERATOR_KEY);
+        registry.add("security.keys.s6-report", () -> S6_KEY);
     }
 
     @Autowired MockMvc mvc;
@@ -78,6 +80,17 @@ class SecurityAttackTest extends PostgresIntegrationTest {
         mvc.perform(get("/api/v1/settlement-reports")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/v1/settlement-reports").header("Authorization", "Bearer " + S3_KEY))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void s6TokenCanReadReports200_butCannotAccessClearing403() throws Exception {
+        mvc.perform(get("/api/v1/settlement-reports").header("Authorization", "Bearer " + S6_KEY))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/settlement-reports/transactions").header("Authorization", "Bearer " + S6_KEY))
+                .andExpect(status().isOk());
+        UUID id = UUID.randomUUID();
+        mvc.perform(instruction(id, "1000", S6_KEY)).andExpect(status().isForbidden());
+        assertNotStored(id);
     }
 
     @Test
@@ -132,12 +145,55 @@ class SecurityAttackTest extends PostgresIntegrationTest {
     }
 
     @Test
-    void reusedRtgsTransactionIdCannotOverwriteHistory_409() throws Exception {
-        String txId = "atk-" + UUID.randomUUID();
-        mvc.perform(rtgs(txId, 50000)).andExpect(status().isOk());
-        mvc.perform(rtgs(txId, 90000)).andExpect(status().isConflict());
-        assertThat(jdbc.queryForObject("SELECT amount FROM rtgs_transactions WHERE id = ?",
-                java.math.BigDecimal.class, txId)).isEqualByComparingTo("50000");
+    void reusedTransferIdWithDifferentAmountCannotOverwriteHistory_409() throws Exception {
+        UUID id = UUID.randomUUID();
+        mvc.perform(post("/api/v1/clearing-instructions")
+                        .header("Authorization", "Bearer " + S3_KEY)
+                        .header("Idempotency-Key", "atk-" + id)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body(id, "50000", IBAN)))
+                .andExpect(status().isAccepted());
+
+        mvc.perform(post("/api/v1/clearing-instructions")
+                        .header("Authorization", "Bearer " + S3_KEY)
+                        .header("Idempotency-Key", "atk-second-" + id)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body(id, "90000", IBAN)))
+                .andExpect(status().isConflict());
+
+        assertThat(jdbc.queryForObject("SELECT amount FROM settlement_transfers WHERE id = ?",
+                Long.class, id)).isEqualTo(50000L);
+    }
+
+    @Test
+    void unknownTransferIdAndFakeRtgsEndpointReturnProblemJson404() throws Exception {
+        mvc.perform(get("/api/v1/clearing-instructions/" + UUID.randomUUID())
+                        .header("Authorization", "Bearer " + S3_KEY))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+
+        mvc.perform(post("/api/v1/rtgs/process")
+                        .header("Authorization", "Bearer " + S3_KEY)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+    }
+
+    @Test
+    void invalidUuidAndDateReturnProblemJson400() throws Exception {
+        mvc.perform(get("/api/v1/clearing-instructions/not-a-uuid")
+                        .header("Authorization", "Bearer " + S3_KEY))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+
+        mvc.perform(get("/api/v1/settlement-reports?date=not-a-date")
+                        .header("Authorization", "Bearer " + OPERATOR_KEY))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
     }
 
     @Test
@@ -152,14 +208,6 @@ class SecurityAttackTest extends PostgresIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body(id, amount, IBAN));
         return key == null ? request : request.header("Authorization", "Bearer " + key);
-    }
-
-    private MockHttpServletRequestBuilder rtgs(String txId, long amount) {
-        return post("/api/v1/rtgs/process")
-                .header("Authorization", "Bearer " + S3_KEY)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"transactionId\":\"" + txId + "\",\"sourceIban\":\"" + IBAN
-                        + "\",\"destinationIban\":\"" + IBAN + "\",\"amount\":" + amount + "}");
     }
 
     private static String body(UUID id, String amount, String iban) {

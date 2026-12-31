@@ -35,11 +35,10 @@ class Session10ConcurrencyTest extends PostgresIntegrationTest {
 
     @DynamicPropertySource
     static void isolateConcurrencySchema(DynamicPropertyRegistry registry) {
-        String database = POSTGRES == null ? System.getenv("DB_URL") : POSTGRES.getJdbcUrl();
         String schema = "s10_" + UUID.randomUUID().toString().replace("-", "");
-        registry.add("spring.datasource.url",
-                () -> database + (database.contains("?") ? "&" : "?") + "currentSchema=" + schema);
+        registry.add("spring.datasource.hikari.schema", () -> schema);
         registry.add("spring.flyway.default-schema", () -> schema);
+        registry.add("spring.jpa.properties.hibernate.default_schema", () -> schema);
     }
 
     @Autowired TestRestTemplate http;
