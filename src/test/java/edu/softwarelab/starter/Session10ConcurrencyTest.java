@@ -92,6 +92,32 @@ class Session10ConcurrencyTest extends PostgresIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM settlement_transfers WHERE id = ?", Integer.class, transferId)).isZero();
     }
 
+    @Test
+    void preservesIncomingCorrelationIdOnClearingInstruction() {
+        UUID transferId = UUID.randomUUID();
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.setBearerAuth("test-only-s3");
+        headers.set("Idempotency-Key", "s10-test-corr-" + transferId);
+        headers.set("X-Correlation-ID", "corr-from-s3-123");
+        Map<String, Object> body = Map.of(
+                "transfer_id", transferId.toString(),
+                "dest_iban", "IR860120000000000000000003",
+                "amount", 1000,
+                "currency", "IRR");
+
+        ResponseEntity<Map> response = http.postForEntity(
+                "http://localhost:" + port + "/api/v1/clearing-instructions",
+                new HttpEntity<>(body, headers),
+                Map.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+        String storedCorrelationId = jdbc.queryForObject(
+                "SELECT correlation_id FROM settlement_transfers WHERE id = ?",
+                String.class, transferId);
+        assertThat(storedCorrelationId).isEqualTo("corr-from-s3-123");
+    }
+
     @RepeatedTest(10)
     void concurrentDifferentKeysForSameTransferReturnOneInstruction() throws Exception {
         UUID transferId = UUID.randomUUID();
