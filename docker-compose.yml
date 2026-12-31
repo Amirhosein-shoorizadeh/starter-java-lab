@@ -22,6 +22,12 @@ services:
       S6_TO_S5_SERVICE_TOKEN: ${S6_TO_S5_SERVICE_TOKEN:-}
       S3_WEBHOOK_URL: ${S3_WEBHOOK_URL:-}
       WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
+      OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-s5-settlement}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://jaeger:4318}
+      OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL:-http/protobuf}
+      OTEL_PROPAGATORS: ${OTEL_PROPAGATORS:-tracecontext,baggage}
+      OTEL_METRICS_EXPORTER: ${OTEL_METRICS_EXPORTER:-none}
+      OTEL_LOGS_EXPORTER: ${OTEL_LOGS_EXPORTER:-none}
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O- http://127.0.0.1:8085/health || exit 1"]
       interval: 10s
@@ -53,6 +59,12 @@ services:
       S6_TO_S5_SERVICE_TOKEN: ${S6_TO_S5_SERVICE_TOKEN:-}
       S3_WEBHOOK_URL: ${S3_WEBHOOK_URL:-}
       WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
+      OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-s5-settlement}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://jaeger:4318}
+      OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL:-http/protobuf}
+      OTEL_PROPAGATORS: ${OTEL_PROPAGATORS:-tracecontext,baggage}
+      OTEL_METRICS_EXPORTER: ${OTEL_METRICS_EXPORTER:-none}
+      OTEL_LOGS_EXPORTER: ${OTEL_LOGS_EXPORTER:-none}
     healthcheck:
       test: [ "CMD-SHELL", "wget -q -O- http://127.0.0.1:8085/health || exit 1" ]
       interval: 10s
@@ -119,6 +131,12 @@ services:
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
     ports: ["9090:9090"]
+
+  jaeger:
+    image: cr.jaegertracing.io/jaegertracing/jaeger:2.23.0
+    container_name: s5-jaeger
+    ports:
+      - "16686:16686"
 
   grafana:
     image: grafana/grafana:11.1.0
