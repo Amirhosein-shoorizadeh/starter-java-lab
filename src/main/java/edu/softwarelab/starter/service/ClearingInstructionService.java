@@ -39,10 +39,14 @@ public class ClearingInstructionService {
     }
 
     public UUID create(ClearingInstructionRequest request, String idempotencyKey) {
-        validate(request, idempotencyKey);
+        return create(request, idempotencyKey, null);
+    }
+
+    public UUID create(ClearingInstructionRequest request, String idempotencyKey, String correlationId) {
+        validate(request, idempotencyKey, correlationId);
         for (int attempt = 1; ; attempt++) {
             try {
-                return transaction.execute(status -> createInTransaction(request, idempotencyKey));
+                return transaction.execute(status -> createInTransaction(request, idempotencyKey, correlationId));
             } catch (RuntimeException exception) {
                 String sqlState = findSqlState(exception);
                 if (!"40001".equals(sqlState) && !"40P01".equals(sqlState)) throw exception;
@@ -59,9 +63,10 @@ public class ClearingInstructionService {
         }
     }
 
-    private UUID createInTransaction(ClearingInstructionRequest request, String idempotencyKey) {
+    private UUID createInTransaction(ClearingInstructionRequest request, String idempotencyKey, String correlationId) {
         UUID transferId = request.transferId();
         String currency = request.currency() == null || request.currency().isBlank() ? "IRR" : request.currency();
+        String resolvedCorrelationId = resolveCorrelationId(correlationId, transferId);
         int inserted = jdbc.update("""
                 INSERT INTO settlement_transfers
                     (id, idempotency_key, correlation_id, causation_id, source_iban,
@@ -69,7 +74,7 @@ public class ClearingInstructionService {
                 VALUES (?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?)
                 ON CONFLICT DO NOTHING
                 """,
-                transferId, idempotencyKey, transferId.toString(), request.destinationIban(),
+                transferId, idempotencyKey, resolvedCorrelationId, request.destinationIban(),
                 request.amount(), currency, defaultSettlementType, SettlementStatus.ACCEPTED);
         if (inserted == 1) return transferId;
 
@@ -90,6 +95,10 @@ public class ClearingInstructionService {
         throw new ConflictException("این دستور با یک محدودیت ثبت موجود تعارض دارد.");
     }
 
+    private static String resolveCorrelationId(String raw, UUID transferId) {
+        return (raw == null || raw.isEmpty()) ? transferId.toString() : raw;
+    }
+
     private static boolean sameRequest(SettlementTransfer existing,
                                        ClearingInstructionRequest request, String currency) {
         return existing.getAmount().equals(request.amount())
@@ -97,12 +106,18 @@ public class ClearingInstructionService {
                 && request.destinationIban().equals(existing.getDestinationIban());
     }
 
-    private static void validate(ClearingInstructionRequest request, String key) {
+    private static void validate(ClearingInstructionRequest request, String key, String correlationId) {
         if (request == null || request.transferId() == null) {
             throw new ValidationException("transfer_id", "transfer_id is required");
         }
         if (key == null || key.isBlank() || key.length() > 255) {
             throw new ValidationException("Idempotency-Key", "Idempotency-Key is required and must be at most 255 characters");
+        }
+        if (correlationId != null && !correlationId.isEmpty()) {
+            if (correlationId.isBlank() || correlationId.length() > 100 || hasControlChars(correlationId)) {
+                throw new ValidationException("X-Correlation-ID",
+                        "X-Correlation-ID must not be blank, contain control characters, or exceed 100 characters");
+            }
         }
         if (!Iban.isValid(request.destinationIban())) {
             throw new ValidationException("dest_iban", "شماره شبای مقصد باید با IR شروع شود و پس از آن ۲۴ رقم داشته باشد.");
@@ -113,6 +128,15 @@ public class ClearingInstructionService {
         if (request.currency() != null && !request.currency().isBlank() && !"IRR".equals(request.currency())) {
             throw new ValidationException("currency", "only IRR is supported");
         }
+    }
+
+    private static boolean hasControlChars(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isISOControl(value.charAt(i))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String findSqlState(Throwable error) {
