@@ -43,7 +43,7 @@ public class ClearingInstructionService {
     }
 
     public UUID create(ClearingInstructionRequest request, String idempotencyKey, String correlationId) {
-        validate(request, idempotencyKey);
+        validate(request, idempotencyKey, correlationId);
         for (int attempt = 1; ; attempt++) {
             try {
                 return transaction.execute(status -> createInTransaction(request, idempotencyKey, correlationId));
@@ -96,14 +96,7 @@ public class ClearingInstructionService {
     }
 
     private static String resolveCorrelationId(String raw, UUID transferId) {
-        if (raw == null) {
-            return transferId.toString();
-        }
-        String clean = raw.replace("\r", "").replace("\n", "").trim();
-        if (clean.isEmpty()) {
-            return transferId.toString();
-        }
-        return clean.length() > 100 ? clean.substring(0, 100) : clean;
+        return (raw == null || raw.isEmpty()) ? transferId.toString() : raw;
     }
 
     private static boolean sameRequest(SettlementTransfer existing,
@@ -113,12 +106,18 @@ public class ClearingInstructionService {
                 && request.destinationIban().equals(existing.getDestinationIban());
     }
 
-    private static void validate(ClearingInstructionRequest request, String key) {
+    private static void validate(ClearingInstructionRequest request, String key, String correlationId) {
         if (request == null || request.transferId() == null) {
             throw new ValidationException("transfer_id", "transfer_id is required");
         }
         if (key == null || key.isBlank() || key.length() > 255) {
             throw new ValidationException("Idempotency-Key", "Idempotency-Key is required and must be at most 255 characters");
+        }
+        if (correlationId != null && !correlationId.isEmpty()) {
+            if (correlationId.isBlank() || correlationId.length() > 100 || hasControlChars(correlationId)) {
+                throw new ValidationException("X-Correlation-ID",
+                        "X-Correlation-ID must not be blank, contain control characters, or exceed 100 characters");
+            }
         }
         if (!Iban.isValid(request.destinationIban())) {
             throw new ValidationException("dest_iban", "شماره شبای مقصد باید با IR شروع شود و پس از آن ۲۴ رقم داشته باشد.");
@@ -129,6 +128,15 @@ public class ClearingInstructionService {
         if (request.currency() != null && !request.currency().isBlank() && !"IRR".equals(request.currency())) {
             throw new ValidationException("currency", "only IRR is supported");
         }
+    }
+
+    private static boolean hasControlChars(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isISOControl(value.charAt(i))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String findSqlState(Throwable error) {

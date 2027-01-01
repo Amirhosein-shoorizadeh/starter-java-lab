@@ -93,7 +93,10 @@ class Session10ConcurrencyTest extends PostgresIntegrationTest {
     }
 
     @Test
-    void preservesIncomingCorrelationIdOnClearingInstruction() {
+    void preservesIncomingCorrelationIdOnClearingInstructionAndOutbox() {
+        when(engine.supports("RTGS")).thenReturn(true);
+        when(engine.decide(any())).thenReturn(SettlementDecision.settled());
+
         UUID transferId = UUID.randomUUID();
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
@@ -116,6 +119,37 @@ class Session10ConcurrencyTest extends PostgresIntegrationTest {
                 "SELECT correlation_id FROM settlement_transfers WHERE id = ?",
                 String.class, transferId);
         assertThat(storedCorrelationId).isEqualTo("corr-from-s3-123");
+
+        assertThat(processing.process(transferId))
+                .isEqualTo(edu.softwarelab.starter.service.SettlementProcessingService.ProcessingOutcome.SETTLED);
+        String outboxPayload = jdbc.queryForObject(
+                "SELECT payload FROM settlement_result_outbox WHERE transfer_id = ?",
+                String.class, transferId);
+        assertThat(outboxPayload).contains("\"correlation_id\":\"corr-from-s3-123\"");
+    }
+
+    @Test
+    void oversizedCorrelationIdIsRejectedWithoutStoring() {
+        UUID transferId = UUID.randomUUID();
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.setBearerAuth("test-only-s3");
+        headers.set("Idempotency-Key", "s10-test-corr-bad-" + transferId);
+        headers.set("X-Correlation-ID", "c".repeat(101));
+        Map<String, Object> body = Map.of(
+                "transfer_id", transferId.toString(),
+                "dest_iban", "IR860120000000000000000003",
+                "amount", 1000,
+                "currency", "IRR");
+
+        ResponseEntity<Map> response = http.postForEntity(
+                "http://localhost:" + port + "/api/v1/clearing-instructions",
+                new HttpEntity<>(body, headers),
+                Map.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM settlement_transfers WHERE id = ?", Integer.class, transferId))
+                .isZero();
     }
 
     @RepeatedTest(10)
